@@ -1,0 +1,19 @@
+{
+  "name": "fckblue",
+  "productName": "fckBlue",
+  "version": "1.4.2",
+  "description": "Minimal screen colour filter. Kills blue. Optionally green too.",
+  "main": "src/main.js",
+  "author": "b-evn",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "koffi": "^3.3.0"
+  },
+  "devDependencies": {
+    "electron": "^44.0.1",
+    "electron-builder": "^26.0.12"
+  }
+}
