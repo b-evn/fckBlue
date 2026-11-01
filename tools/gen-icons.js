@@ -1,0 +1,90 @@
+// Generates the app icon and the tray glyphs from Pip's own SVG, so the icons
+// are the same glass as the window. Runs under Electron, which rasterises the
+// SVG offscreen: `npm run icons` (also run by `npm run dist`).
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const cp = require('child_process');
+const electron = require('electron');
+
+// Under plain node, or with ELECTRON_RUN_AS_NODE set, require('electron') is
+// only the binary's path. Relaunch this script as a real Electron app.
+if (typeof electron === 'string') {
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const run = cp.spawnSync(electron, [__filename], { stdio: 'inherit', env });
+  process.exit(run.status ?? 1);
+}
+const { app, BrowserWindow } = electron;
+
+const root = path.join(__dirname, '..');
+
+// Pip's parts live in the renderer; reading them from there keeps one source.
+const html = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
+const defs = html.match(/<svg class="defs"[\s\S]*?<\/svg>/)[0];
+
+// The icon Pip: awake, with the warm spectrum inside - the brand at a glance.
+const ICON_PIP = `<symbol id="icon-pip" viewBox="66 90 268 268" overflow="visible">
+  <use href="#pip-l-pool-warm"/><use href="#pip-l-shadow"/><use href="#pip-l-body"/>
+  <use href="#pip-l-caustic-warm"/><use href="#pip-l-depth"/><use href="#pip-l-face-day"/>
+  <use href="#pip-l-front"/></symbol>`;
+
+// Just Pip on a transparent background, cropped to his body so he fills the square.
+function appIcon() {
+  return `<svg viewBox="0 0 256 256" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+    <defs>${ICON_PIP}</defs>
+    <use href="#icon-pip" x="0" y="0" width="256" height="256"/>
+  </svg>`;
+}
+
+// The tray glyph: Pip's silhouette with the eyes cut out, white for the taskbar.
+function trayGlyph(mood) {
+  return `<svg viewBox="2.5 2.5 19 19" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+    <rect x="3" y="3" width="18" height="18" rx="5.5" fill="#FFFFFF" mask="url(#glyph-${mood})"/>
+  </svg>`;
+}
+
+// Drawn at four times the size and scaled down, so small sizes keep clean edges.
+// One offscreen window does every icon: spawning a renderer per icon is slower
+// and, under some sandboxes, fails after the first.
+let canvas = null;
+
+async function rasterize(markup, size) {
+  const scale = 4;
+  if (!canvas) {
+    canvas = new BrowserWindow({
+      show: false,
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      webPreferences: { offscreen: true },
+    });
+  }
+  canvas.setContentSize(size * scale, size * scale);
+  const page = `<!doctype html><html><head><style>html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden}</style></head>
+    <body>${defs}${markup}</body></html>`;
+  const file = path.join(os.tmpdir(), `fckblue-icon-${process.pid}.html`);
+  fs.writeFileSync(file, page);
+  await canvas.loadFile(file);
+  fs.unlinkSync(file);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const image = await canvas.webContents.capturePage();
+  return image.resize({ width: size, height: size, quality: 'best' }).toPNG();
+}
+
+app.disableHardwareAcceleration();
+
+app.whenReady().then(async () => {
+  const icon = await rasterize(appIcon(), 256);
+  fs.writeFileSync(path.join(root, 'build', 'icon.png'), icon); // electron-builder
+  fs.writeFileSync(path.join(root, 'src', 'assets', 'icon.png'), icon); // window icon, ships in the asar
+
+  for (const mood of ['day', 'warm', 'red', 'mono']) {
+    fs.writeFileSync(path.join(root, 'src', 'assets', `tray-${mood}.png`), await rasterize(trayGlyph(mood), 32));
+    fs.writeFileSync(path.join(root, 'src', 'assets', `tray-${mood}@2x.png`), await rasterize(trayGlyph(mood), 64));
+  }
+
+  canvas.destroy();
+  console.log('icons written');
+  app.quit();
+});
