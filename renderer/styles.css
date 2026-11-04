@@ -549,6 +549,67 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 .rule input[type="time"]:focus-visible,
 .rule select:focus-visible { outline: none; border-color: var(--muted); }
 
+/* Customizable select (Chromium 135+): the open list is real DOM, so it takes
+   the window's surfaces instead of the OS menu and its accent colour. */
+.rule select,
+.rule select::picker(select) { appearance: base-select; }
+.rule select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  cursor: pointer;
+}
+.rule select::picker-icon {
+  content: "";
+  width: 12px; height: 12px;
+  margin-left: auto;
+  background: var(--faint);
+  -webkit-mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5L8 10.5l4-4'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: rotate 160ms ease;
+}
+.rule select:open::picker-icon { rotate: 180deg; }
+.rule select selectedcontent { display: flex; align-items: center; gap: 7px; overflow: hidden; white-space: nowrap; }
+
+.rule select::picker(select) {
+  margin-top: 4px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: 0 12px 28px var(--shadow);
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 120ms ease, transform 120ms ease, overlay 120ms allow-discrete, display 120ms allow-discrete;
+}
+.rule select:open::picker(select) { opacity: 1; transform: none; }
+@starting-style { .rule select:open::picker(select) { opacity: 0; transform: translateY(-3px); } }
+
+.rule select option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.rule select option:hover,
+.rule select option:focus-visible { outline: none; background: var(--raised-strong); color: var(--text); }
+.rule select option:checked { color: var(--text); font-weight: 500; }
+.rule select option::checkmark {
+  order: 1;
+  margin-left: auto;
+  content: "";
+  width: 11px; height: 11px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
 .mode-dot { flex: none; width: 7px; height: 7px; border-radius: 2px; }
 .mode-dot[data-mode="normal"] { background: var(--text); opacity: 0.6; }
 .mode-dot[data-mode="noblue"] { background: var(--spectrum); }
