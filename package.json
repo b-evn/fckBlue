@@ -8,7 +8,9 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "icons": "node tools/gen-icons.js"
+    "icons": "node tools/gen-icons.js",
+    "predist": "npm run icons",
+    "dist": "electron-builder --win"
   },
   "dependencies": {
     "koffi": "^3.3.0"
@@ -16,5 +18,23 @@
   "devDependencies": {
     "electron": "^44.0.1",
     "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "dev.fckblue.app",
+    "productName": "fckBlue",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "renderer/**/*", "package.json"],
+    "asarUnpack": ["**/node_modules/koffi/**"],
+    "electronDist": "node_modules/electron/dist",
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "fckBlue"
+    }
   }
 }
