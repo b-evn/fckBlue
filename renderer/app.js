@@ -66,6 +66,7 @@ const el = {
   toast: $('toast'),
   toastText: $('toast-text'),
   toastUndo: $('toast-undo'),
+  tooltip: $('tooltip'),
 };
 
 let state = null;
@@ -210,7 +211,7 @@ function buildModes() {
     button.type = 'button';
     button.role = 'radio';
     button.dataset.mode = mode.id;
-    button.title = mode.hint;
+    button.dataset.tip = mode.hint;
     button.setAttribute('aria-keyshortcuts', String(index + 1));
 
     const chips = document.createElement('span');
@@ -401,7 +402,7 @@ function buildRuleRow(rule) {
   const remove = document.createElement('button');
   remove.className = 'rule-remove';
   remove.type = 'button';
-  remove.title = 'Remove';
+  remove.dataset.tip = 'Remove';
   remove.setAttribute('aria-label', `Remove the ${rule.start} to ${rule.end} ${modeLabel(rule.mode)} time`);
   remove.append(svg(ICON_X));
   remove.addEventListener('click', () => removeRule(rule.id, row));
@@ -757,8 +758,8 @@ function renderStatus() {
   };
   const problem = problems[state.backend] || '';
   el.status.textContent = problem;
-  if (problem && state.error) el.status.title = state.error;
-  else el.status.removeAttribute('title');
+  if (problem && state.error) el.status.dataset.tip = state.error;
+  else delete el.status.dataset.tip;
   el.status.hidden = !problem;
 }
 
@@ -922,6 +923,52 @@ document.addEventListener('keydown', (event) => {
     selectPanel(lastTab);
   }
 });
+
+// --- tooltips ---------------------------------------------------------------
+
+// Stands in for the native title tooltip, which ignores the theme. One shared
+// element, placed under its target and kept inside the window, since the window
+// is all the room it has. A second hover while one is up skips the delay.
+let tipTarget = null;
+let tipTimer = null;
+let tipShownAt = 0;
+
+function showTip(target) {
+  const tip = el.tooltip;
+  tip.textContent = target.dataset.tip;
+  tip.hidden = false;
+  const box = target.getBoundingClientRect();
+  const margin = 4;
+  const left = Math.min(
+    Math.max(margin, box.left + box.width / 2 - tip.offsetWidth / 2),
+    innerWidth - tip.offsetWidth - margin,
+  );
+  const below = box.bottom + 6;
+  const top = below + tip.offsetHeight > innerHeight - margin ? box.top - tip.offsetHeight - 6 : below;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
+  tipShownAt = Date.now();
+}
+
+function hideTip() {
+  clearTimeout(tipTimer);
+  tipTarget = null;
+  if (!el.tooltip.hidden) tipShownAt = Date.now();
+  el.tooltip.hidden = true;
+}
+
+document.addEventListener('pointerover', (event) => {
+  const target = event.target.closest('[data-tip]');
+  if (target === tipTarget) return;
+  hideTip();
+  if (!target) return;
+  tipTarget = target;
+  const warm = Date.now() - tipShownAt < 300;
+  tipTimer = setTimeout(() => showTip(target), warm ? 0 : 500);
+});
+document.addEventListener('pointerdown', hideTip);
+document.addEventListener('scroll', hideTip, true);
+window.addEventListener('blur', hideTip);
 
 $('minimize').addEventListener('click', () => api.minimize());
 $('close').addEventListener('click', () => api.hide());

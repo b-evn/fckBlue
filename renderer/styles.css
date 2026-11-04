@@ -869,6 +869,26 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
 
+/* tooltip ------------------------------------------------------------------ */
+
+.tooltip {
+  position: fixed;
+  z-index: 30;
+  max-width: calc(100vw - 8px);
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--raised-strong);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.3;
+  pointer-events: none;
+  box-shadow: 0 6px 16px var(--shadow);
+  animation: tooltip-in 100ms ease;
+}
+.tooltip[hidden] { display: none; }
+@keyframes tooltip-in { from { opacity: 0; } }
+
 [disabled] { pointer-events: none; }
 [hidden] { display: none !important; }
 
