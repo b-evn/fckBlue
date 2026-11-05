@@ -9,6 +9,7 @@
   "scripts": {
     "start": "electron .",
     "icons": "node tools/gen-icons.js",
+    "readme-art": "node tools/gen-readme-art.js",
     "predist": "npm run icons",
     "dist": "electron-builder --win"
   },
