@@ -1,21 +1,67 @@
-# fckBlue
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/hero-light.png">
+  <img alt="f*ckBlue: kills blue, optionally green too. Pip, the glass mascot, glowing warm." src="docs/hero-dark.png">
+</picture>
 
-A small Windows tray app that runs the whole desktop through a colour matrix.
-Red passes at 100%. Blue goes, and green too if you want.
+<p align="center">
+  <b>A tray app for Windows that runs your whole desktop through a colour matrix.</b><br>
+  Red passes at 100%. Green and blue go wherever you tell them.
+</p>
 
-## The plan
+<p align="center">
+  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-1E1B18?style=flat-square&labelColor=161412">
+  <img alt="Electron" src="https://img.shields.io/badge/Electron-44-FF7A1A?style=flat-square&labelColor=161412">
+  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-FF2D2D?style=flat-square&labelColor=161412">
+</p>
 
-**Pip** is the face of it: a little glass blob that wears whatever the screen is doing.
-Wide awake for Normal, warm for No blue, red and drowsy for Red only, asleep in grey
-for B&W. The window, the app icon and the tray glyph all draw from the same SVG, so
-there is one Pip at every size.
+## Four moods
 
-- Colour through `MagSetFullscreenColorEffect`, with gamma ramps as the fallback.
-- Brightness per monitor through the gamma ramp.
-- A schedule on a 24-hour dial.
-- A global hotkey and a command line.
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/moods-light.png">
+  <img alt="Pip in each mode: wide awake for Normal, warm for No blue, red and drowsy for Red only, asleep in grey for B&W." src="docs/moods-dark.png">
+</picture>
+
+**Pip** shows the screen's state. Its glass takes on the mode's colour, the glow follows
+the intensity slider, and tapping it switches to the next mode. The tray icon is Pip's
+silhouette, and its eyes change with the mode too.
+
+- **Intensity** blends any mode with untouched colour, so you can run *Red only at 60%*.
+- **B&W** desaturates up to 50% (Rec. 709 luma). Past that it ramps contrast up to 24×.
+- Mode changes **fade in over five seconds** instead of snapping.
+- `Ctrl+Alt+B` cycles modes from anywhere. `1`–`4` work inside the window.
+
+## The window
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/window-light.png">
+  <img alt="The fckBlue window's three tabs: Colour, Schedule and Brightness." src="docs/window-dark.png">
+</picture>
+
+- **Schedule.** Draw time ranges on a 24-hour ribbon, and whichever range covers the current time controls the screen. Ranges can wrap past midnight, and the gaps between them leave your manual pick alone.
+- **Brightness.** A slider for each monitor, laid out the way your monitors sit on the desk. It dims in software through the gamma ramp, so it also works on monitors without a backlight API. It never goes below 20%.
+- **Settings.** Graphite or Bone theme, run at login, start in the tray. On startup, your last mode is applied before the desktop appears.
+
+## Command line
+
+```sh
+fckBlue --mode redonly --intensity 60
+fckBlue --brightness 50
+fckBlue --schedule off
+```
+
+A second launch passes these to the running app over a local pipe, which makes it easy to drive from scripts or a Stream Deck. Values are fractions (`0.6`) or percentages (`60`). Run `fckBlue` with no arguments in a terminal to get a small control panel right in the terminal.
+
+## Build
 
 ```sh
 npm install
-npm start
+npm start          # run it
+npm run dist       # NSIS installer in dist/
+npm run icons      # redraw app + tray icons from Pip's SVG
+npm run readme-art # redraw the pictures in this README
 ```
+
+<p align="center">
+  <img alt="Pip, asleep" src="docs/pip-sleeping.png" width="120"><br>
+  <sub>MIT · made for late nights</sub>
+</p>
