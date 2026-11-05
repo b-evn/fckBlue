@@ -39,7 +39,7 @@ silhouette, and its eyes change with the mode too.
 
 - **Schedule.** Draw time ranges on a 24-hour ribbon, and whichever range covers the current time controls the screen. Ranges can wrap past midnight, and the gaps between them leave your manual pick alone.
 - **Brightness.** A slider for each monitor, laid out the way your monitors sit on the desk. It dims in software through the gamma ramp, so it also works on monitors without a backlight API. It never goes below 20%.
-- **Settings.** Graphite or Bone theme, run at login, start in the tray. On startup, your last mode is applied before the desktop appears.
+- **Settings.** Graphite or Bone theme, run at login, start in the tray. On startup, your last mode and per-monitor brightness are applied before the desktop appears.
 
 ## Command line
 

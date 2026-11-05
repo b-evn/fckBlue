@@ -22,11 +22,15 @@ const WINDOW_HEIGHT = 492;
 const BACKGROUND = { dark: '#161412', light: '#F4EEE6' };
 
 const WATCHDOG_MS = 2000;
+// How long after launch or wake the watchdog writes outright instead of trusting
+// the readback. Long enough to outlast a slow sign-in and everything it starts.
+const SETTLE_MS = 3 * 60 * 1000;
 
 let win = null;
 let tray = null;
 let timer = null;
 let watchdog = null;
+let settleUntil = 0;
 let quitting = false;
 // A launch carrying a CLI command starts hidden, so terminal use never pops
 // the window open. The flags are tested inline because hasCliArgs reads
@@ -53,6 +57,11 @@ function pushState() {
 
 function applyCurrent({ animate = false } = {}) {
   filter.apply(store.get(), { animate });
+}
+
+function settle() {
+  settleUntil = Date.now() + SETTLE_MS;
+  applyCurrent();
 }
 
 // --- command line -----------------------------------------------------------
@@ -412,10 +421,15 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     // Windows drops the colour effect, and DWM restores default gamma ramps, across
     // sleep, lock, display changes and some fullscreen transitions. The watchdog only
     // writes a ramp that has actually drifted, so it stays cheap at this interval.
-    watchdog = setInterval(() => filter.sync(store.get()), WATCHDOG_MS);
+    // While settling it writes every tick, because the readback can miss a reset.
+    settleUntil = Date.now() + SETTLE_MS;
+    watchdog = setInterval(() => {
+      if (Date.now() < settleUntil) filter.reassert(store.get());
+      else filter.sync(store.get());
+    }, WATCHDOG_MS);
 
-    powerMonitor.on('resume', applyCurrent);
-    powerMonitor.on('unlock-screen', applyCurrent);
+    powerMonitor.on('resume', settle);
+    powerMonitor.on('unlock-screen', settle);
 
     // A monitor arriving or leaving changes which ramps there are to write.
     const displaysChanged = () => {

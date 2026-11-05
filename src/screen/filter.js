@@ -176,6 +176,13 @@ function sync(config) {
   }
   return apply(config, { force: false });
 }
+// Writes the frame on screen without asking Windows what is there. The GPU driver
+// can replace a ramp during sign-in while GetDeviceGammaRamp keeps reporting ours,
+// which sync cannot see. Mid-fade this is the interpolated frame, as in sync.
+function reassert(config) {
+  liveConfig = config;
+  return writeFrame(current, config);
+}
 function reset() {
   stopFade();
   const neutral = matrixFor('normal', 1);
@@ -209,4 +216,4 @@ function shutdown() {
     }
     mag = null;
   }
-}module.exports = { init, apply, sync, reset, shutdown, refreshDisplays, state, TRANSITION_MS };
+}module.exports = { init, apply, sync, reassert, reset, shutdown, refreshDisplays, state, TRANSITION_MS };
