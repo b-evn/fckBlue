@@ -1,0 +1,538 @@
+// The Night Reader window: pdf.js's own viewer for scrolling, zoom, text
+// selection, find and links, with every page drawn through dark.js at night.
+// By day, or with Night switched off in the bar, pages show exactly as pdf.js
+// draws them. Pip sits in the bar: its eyes follow the night, and it keeps your
+// place.
+
+import * as pdfjsLib from '/node_modules/pdfjs-dist/build/pdf.mjs';
+import { createDarkener, darkenFilter, LOOKS, DEFAULT_LOOK } from './dark.js';
+
+globalThis.pdfjsLib = pdfjsLib;
+const { EventBus, PDFViewer, PDFLinkService, PDFFindController, LinkTarget } = await import('/node_modules/pdfjs-dist/web/pdf_viewer.mjs');
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/node_modules/pdfjs-dist/build/pdf.worker.mjs';
+
+const api = window.reader;
+const MAC = navigator.userAgent.includes('Mac');
+const MOD = MAC ? '⌘' : 'Ctrl+';
+const $ = (id) => document.getElementById(id);
+const el = {
+  title: $('title'), file: $('file'), page: $('page'), count: $('count'), container: $('container'), viewer: $('viewer'),
+  zoomIn: $('zoom-in'), zoomOut: $('zoom-out'), zoomValue: $('zoom-value'), findToggle: $('find-toggle'),
+  nightToggle: $('night-toggle'), inks: $('inks'), more: $('more'), findbar: $('findbar'), findInput: $('find-input'),
+  findCount: $('find-count'), findPrev: $('find-prev'), findNext: $('find-next'), findClose: $('find-close'),
+  notice: $('notice'), pip: $('pip'), say: $('say'), opening: $('opening'), progress: $('progress'),
+  contentsToggle: $('contents-toggle'), contents: $('contents'), contentsList: $('contents-list'), contentsClose: $('contents-close'),
+};
+document.documentElement.dataset.platform = MAC ? 'mac' : 'win';
+
+// Pip is drawn inline rather than through <use>, so its eyes can follow the
+// phase set on it.
+for (const svg of document.querySelectorAll('.pip svg, .pip-big')) svg.innerHTML = $('night-pip').innerHTML;
+
+// The look of the night page: its paper, its ink, the text weight, the photos.
+// One choice of ink for every reader.
+let ink = DEFAULT_LOOK;
+let look = LOOKS[DEFAULT_LOOK];
+function applyLook(next) {
+  look = next;
+  const f = darkenFilter(look);
+  $('fck-dk-invert').setAttribute('values', f.invert);
+  $('fck-dk-ink').setAttribute('values', f.ink);
+  for (const fn of $('fck-dk-weight').children) fn.setAttribute('exponent', f.weight);
+  document.documentElement.style.setProperty('--paper', `rgb(${look.paper.join(' ')})`);
+  document.documentElement.style.setProperty('--photo', String(look.photo));
+}
+function setInk(next) {
+  ink = LOOKS[next] ? next : DEFAULT_LOOK;
+  document.body.dataset.ink = ink;
+  for (const b of el.inks.children) b.setAttribute('aria-checked', String(b.dataset.ink === ink));
+  applyLook(LOOKS[ink]);
+}
+setInk(DEFAULT_LOOK);
+// For tools/ that render the same page in several looks; nothing in the app calls it.
+window.__fckLook = (next) => {
+  applyLook({ ...LOOKS[DEFAULT_LOOK], ...next });
+  darkener.refresh();
+};
+el.zoomIn.title = `Larger (${MOD}+)`;
+el.zoomOut.title = `Smaller (${MOD}−)`;
+el.findToggle.title = `Find (${MOD}F)`;
+
+for (const b of el.inks.children) {
+  b.addEventListener('click', () => {
+    if (b.dataset.ink === ink) return;
+    setInk(b.dataset.ink);
+    api.setInk(ink);
+    if (isNight()) darkener.refresh();
+  });
+}
+
+// --- night ------------------------------------------------------------------------
+
+// Night follows fckBlue's Night unless this window was told otherwise.
+let nightOutside = true;
+let phase = 'day';
+let override = null;
+const isNight = () => (override === null ? nightOutside : override);
+
+let images = {};
+const darkener = createDarkener({ pdfjsLib, isNight, overrideFor: (id) => images[id] || null, photoLevel: () => look.photo });
+
+function renderNight() {
+  const night = isNight();
+  document.body.classList.toggle('night', night);
+  el.nightToggle.setAttribute('aria-pressed', String(night));
+  el.nightToggle.title = night ? 'Show pages as they are' : 'Night pages';
+  // Pip's eyes: wide awake by day and early in the night, drowsy later, asleep
+  // in the small hours. Night switched on by hand by day looks early.
+  el.pip.dataset.phase = night && phase === 'day' ? 'early' : phase;
+  if (night) darkener.refresh();
+}
+
+el.nightToggle.addEventListener('click', () => {
+  override = !isNight();
+  if (override === nightOutside) override = null;
+  renderNight();
+});
+
+api.onInk((next) => {
+  setInk(next);
+  if (isNight()) darkener.refresh();
+});
+
+api.onNight(({ on, phase: next }) => {
+  nightOutside = on;
+  phase = next;
+  renderNight();
+});
+
+// --- the viewer ---------------------------------------------------------------------
+
+const eventBus = new EventBus();
+const linkService = new PDFLinkService({ eventBus, externalLinkTarget: LinkTarget.BLANK });
+const findController = new PDFFindController({ eventBus, linkService });
+const viewer = new PDFViewer({
+  container: el.container,
+  viewer: el.viewer,
+  eventBus,
+  linkService,
+  findController,
+  // Forms are drawn into the page, so they darken with it: no white HTML boxes.
+  annotationMode: pdfjsLib.AnnotationMode.ENABLE,
+  // Zoomed-in sharpness comes from pdf.js's detail canvases, which get the same pass.
+  maxCanvasPixels: 16 * 1024 * 1024,
+  enableDetailCanvas: true,
+  enableHWA: true,
+  removePageBorders: true,
+});
+linkService.setViewer(viewer);
+
+let doc = null;
+
+// Fit: the page as wide as reads comfortably, never wall to wall, with the desk
+// showing either side. It follows the window until you zoom by hand.
+const READING_WIDTH = 920;
+const DESK_MARGIN = 56;
+const CSS_PER_PT = 96 / 72;
+let fitting = true;
+let pageWidthPt = 612;
+function fit() {
+  fitting = true;
+  const room = Math.min(READING_WIDTH, el.container.clientWidth - 2 * DESK_MARGIN);
+  viewer.currentScale = Math.max(0.25, room / (pageWidthPt * CSS_PER_PT));
+}
+new ResizeObserver(() => { if (fitting && doc) fit(); }).observe(el.container);
+
+eventBus.on('pagesinit', () => {
+  // A place saved while fitting says so, and comes back fitted to this window.
+  const fitted = !place || place.startsWith('fit|');
+  const hash = place ? place.replace(/^fit\|/, '') : '';
+  if (fitted) fit();
+  if (hash) linkService.setHash(fitted ? hash.replace(/zoom=[^,&]+/, `zoom=${Math.round(viewer.currentScale * 100)}`) : hash);
+  fitting = fitted;
+  el.page.value = String(viewer.currentPageNumber);
+  el.opening.classList.add('done');
+  greet();
+});
+
+eventBus.on('pagechanging', ({ pageNumber }) => {
+  if (document.activeElement !== el.page) el.page.value = String(pageNumber);
+});
+
+eventBus.on('scalechanging', ({ scale }) => {
+  el.zoomValue.textContent = `${Math.round(scale * 100)}%`;
+});
+
+// How far through, 0 to 1: the thin line under the bar, and Pip's bubble.
+function through() {
+  const { scrollTop, scrollHeight, clientHeight } = el.container;
+  return scrollHeight > clientHeight ? Math.min(1, scrollTop / (scrollHeight - clientHeight)) : 1;
+}
+el.container.addEventListener('scroll', () => {
+  el.progress.style.width = `${(through() * 100).toFixed(2)}%`;
+  if (live) showWhere();
+}, { passive: true });
+
+// Where you are, remembered per file, a moment after you stop scrolling.
+let placeTimer = null;
+eventBus.on('updateviewarea', ({ location }) => {
+  clearTimeout(placeTimer);
+  placeTimer = setTimeout(() => {
+    if (!location || !location.pdfOpenParams) return;
+    api.savePlace({
+      place: `${fitting ? 'fit|' : ''}${location.pdfOpenParams.replace(/^#/, '')}`,
+      page: viewer.currentPageNumber,
+      part: through(),
+      unit: 'p.',
+    });
+  }, 600);
+});
+
+eventBus.on('updatefindmatchescount', ({ matchesCount }) => showCount(matchesCount));
+eventBus.on('updatefindcontrolstate', ({ matchesCount }) => showCount(matchesCount));
+function showCount(counts) {
+  if (!counts || !el.findInput.value) el.findCount.textContent = '';
+  else el.findCount.textContent = counts.total ? `${counts.current} of ${counts.total}` : 'Not found';
+}
+
+let place = null;
+
+api.onDocument(async (incoming) => {
+  // The window's own title, in the Window menu and Mission Control, is the
+  // document's: its file name until it says what it is called.
+  el.title.textContent = incoming.name.replace(/\.pdf$/i, '');
+  document.title = el.title.textContent;
+  setInk(incoming.ink);
+  nightOutside = incoming.night.on;
+  phase = incoming.night.phase;
+  renderNight();
+  try {
+    doc = await pdfjsLib.getDocument({
+      data: incoming.bytes,
+      cMapUrl: '/node_modules/pdfjs-dist/cmaps/',
+      cMapPacked: true,
+      standardFontDataUrl: '/node_modules/pdfjs-dist/standard_fonts/',
+      wasmUrl: '/node_modules/pdfjs-dist/wasm/',
+      iccUrl: '/node_modules/pdfjs-dist/iccs/',
+      useWorkerFetch: false,
+      enableHWA: true,
+    }).promise;
+  } catch (err) {
+    showNotice(`This PDF cannot be read: ${err.message}`, 0);
+    return;
+  }
+  // Every page pdf.js asks for is hooked before it draws anything.
+  const getPage = doc.getPage.bind(doc);
+  doc.getPage = async (n) => {
+    const page = await getPage(n);
+    darkener.hook(page);
+    return page;
+  };
+  el.count.textContent = `of ${doc.numPages}`;
+  // The document's own title when it has a real one; the file name beside it.
+  const info = await doc.getMetadata().catch(() => null);
+  const title = info && info.info && typeof info.info.Title === 'string' ? info.info.Title.trim() : '';
+  const named = title.length > 2 && !/^(untitled|microsoft word|document)/i.test(title);
+  if (named) {
+    el.title.textContent = title;
+    el.file.textContent = incoming.name;
+    document.title = title;
+  }
+  // What was remembered about this document, found by its own fingerprint. A
+  // PDF without an ID of its own is fingerprinted from its first kilobyte, which
+  // two files from one tool can share, so the page count is part of the key.
+  const memo = await api.identify({ id: `${doc.fingerprints[0]}:${doc.numPages}`, title: named ? title : el.title.textContent, pages: doc.numPages });
+  place = memo.place;
+  images = memo.images || {};
+  const first = await doc.getPage(1);
+  pageWidthPt = first.getViewport({ scale: 1 }).width;
+  viewer.setDocument(doc);
+  linkService.setDocument(doc);
+  pdfContents(doc).then(setContents);
+  window.__readerReady = true;
+});
+
+// --- contents ----------------------------------------------------------------------------
+
+// The document's own outline, as a sheet beside the pages. Each entry knows where
+// it is and how to get there; the entry you are
+// in is marked in the ink as you read.
+let contents = [];
+let whereNow = () => viewer.currentPageNumber;
+
+async function pdfContents(pdf) {
+  const outline = await pdf.getOutline().catch(() => null);
+  if (!outline || !outline.length) return [];
+  const flat = [];
+  const walk = (nodes, level) => {
+    for (const node of nodes) {
+      if (flat.length >= 800) return;
+      flat.push({ title: (node.title || '').trim() || 'Untitled', level, dest: node.dest, url: node.url });
+      if (node.items && node.items.length && level < 3) walk(node.items, level + 1);
+    }
+  };
+  walk(outline, 0);
+  const pageOf = async (dest) => {
+    try {
+      const explicit = typeof dest === 'string' ? await pdf.getDestination(dest) : dest;
+      if (!Array.isArray(explicit)) return null;
+      const ref = explicit[0];
+      if (Number.isInteger(ref)) return ref + 1;
+      return ref && typeof ref === 'object' ? (await pdf.getPageIndex(ref)) + 1 : null;
+    } catch {
+      return null;
+    }
+  };
+  await Promise.all(flat.map(async (item) => { item.where = item.dest ? await pageOf(item.dest) : null; }));
+  return flat.map((item) => ({
+    title: item.title,
+    level: item.level,
+    where: item.where,
+    label: item.where ? String(item.where) : '',
+    go: () => {
+      if (item.dest) linkService.goToDestination(item.dest);
+      else if (item.url) window.open(item.url, '_blank');
+    },
+  }));
+}
+
+function setContents(items) {
+  contents = items;
+  el.contentsToggle.hidden = !items.length;
+  el.contentsList.replaceChildren(...items.map((item, i) => {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.level = String(item.level);
+    button.style.setProperty('--level', String(item.level));
+    button.dataset.index = String(i);
+    const label = document.createElement('span');
+    label.className = 'label';
+    label.textContent = item.title;
+    const where = document.createElement('span');
+    where.className = 'where';
+    where.textContent = item.label;
+    button.append(label, where);
+    button.addEventListener('click', () => {
+      item.go();
+      // Where the sheet covers the pages, it steps aside once you have chosen.
+      if (el.container.getBoundingClientRect().left < 1) toggleContents(false);
+    });
+    li.append(button);
+    return li;
+  }));
+  markContents();
+}
+
+// The entry you are in: the last one that starts at or before where you are.
+function markContents() {
+  if (!contents.length) return;
+  let current = -1;
+  const now = whereNow();
+  contents.forEach((item, i) => { if (item.where !== null && item.where <= now) current = i; });
+  for (const button of el.contentsList.querySelectorAll('button')) {
+    const on = Number(button.dataset.index) === current;
+    button.setAttribute('aria-current', String(on));
+    if (on && !el.contents.hidden) button.scrollIntoView({ block: 'nearest' });
+  }
+}
+eventBus.on('pagechanging', markContents);
+
+function toggleContents(open = el.contents.hidden) {
+  el.contents.hidden = !open;
+  document.body.classList.toggle('with-contents', open);
+  el.contentsToggle.setAttribute('aria-pressed', String(open));
+  if (open) markContents();
+}
+el.contentsToggle.addEventListener('click', () => toggleContents());
+el.contentsClose.addEventListener('click', () => toggleContents(false));
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !el.contents.hidden && el.findbar.hidden && el.say.hidden) toggleContents(false);
+});
+
+// --- Pip: where you are -----------------------------------------------------------------
+
+// On opening a document you had read before, Pip says where you were, once,
+// with a way back to the start. Clicking Pip opens a bubble that says where you
+// are now and keeps saying it as you read on, until you click Pip again.
+let sayTimer = null;
+let live = false;
+function say(parts, ms = 5000) {
+  clearTimeout(sayTimer);
+  live = false;
+  el.say.replaceChildren(...parts);
+  el.say.hidden = false;
+  if (ms) sayTimer = setTimeout(() => { el.say.hidden = true; }, ms);
+}
+function hideSay() {
+  clearTimeout(sayTimer);
+  live = false;
+  el.say.hidden = true;
+  el.pip.removeAttribute('aria-expanded');
+}
+// The live bubble: page and percentage, updated as you scroll.
+const where = { page: document.createElement('b'), rest: document.createElement('span') };
+function showWhere() {
+  if (!doc) return;
+  where.page.textContent = `Page ${viewer.currentPageNumber}`;
+  where.rest.textContent = ` of ${doc.numPages} · ${Math.round(through() * 100)}% through`;
+}
+function bold(text) {
+  const b = document.createElement('b');
+  b.textContent = text;
+  return b;
+}
+function greet() {
+  const at = viewer.currentPageNumber;
+  if (!place || (at <= 1 && el.container.scrollTop < 200)) return;
+  const top = document.createElement('button');
+  top.type = 'button';
+  top.textContent = 'From the top';
+  top.addEventListener('click', () => {
+    viewer.currentPageNumber = 1;
+    el.container.scrollTop = 0;
+    el.say.hidden = true;
+  });
+  say(['Back where you were: ', bold(`page ${at}`), top], 6000);
+}
+el.pip.addEventListener('click', () => {
+  if (live) { hideSay(); return; }
+  if (!doc) return;
+  say([where.page, where.rest], 0);
+  live = true;
+  el.pip.setAttribute('aria-expanded', 'true');
+  showWhere();
+});
+eventBus.on('pagechanging', () => { if (live) showWhere(); });
+
+// --- toolbar -------------------------------------------------------------------------
+
+const zoom = (factor) => {
+  fitting = false;
+  viewer.currentScale = Math.min(8, Math.max(0.25, viewer.currentScale * factor));
+};
+el.zoomIn.addEventListener('click', () => zoom(1.2));
+el.zoomOut.addEventListener('click', () => zoom(1 / 1.2));
+el.zoomValue.addEventListener('click', fit);
+el.zoomValue.title = 'Fit to a reading width';
+el.more.addEventListener('click', () => api.menu());
+
+el.page.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  const n = Number(el.page.value);
+  if (doc && Number.isInteger(n) && n >= 1 && n <= doc.numPages) viewer.currentPageNumber = n;
+  el.page.blur();
+});
+el.page.addEventListener('blur', () => { el.page.value = String(viewer.currentPageNumber || ''); });
+
+// Pinch on a trackpad arrives as Ctrl + wheel.
+el.container.addEventListener('wheel', (event) => {
+  if (!event.ctrlKey && !event.metaKey) return;
+  event.preventDefault();
+  zoom(Math.exp(-event.deltaY * 0.01));
+}, { passive: false });
+
+// --- find --------------------------------------------------------------------------------
+
+function openFind() {
+  el.findbar.hidden = false;
+  el.findInput.focus();
+  el.findInput.select();
+}
+function closeFind() {
+  el.findbar.hidden = true;
+  eventBus.dispatch('findbarclose', { source: null });
+  el.container.focus();
+}
+function find(type, findPrevious = false) {
+  eventBus.dispatch('find', {
+    source: null, type, query: el.findInput.value, caseSensitive: false, entireWord: false,
+    highlightAll: true, findPrevious, matchDiacritics: false,
+  });
+}
+el.findToggle.addEventListener('click', () => (el.findbar.hidden ? openFind() : closeFind()));
+const showFind = () => el.findToggle.setAttribute('aria-pressed', String(!el.findbar.hidden));
+new MutationObserver(showFind).observe(el.findbar, { attributes: true, attributeFilter: ['hidden'] });
+el.findInput.addEventListener('input', () => find(''));
+el.findInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') find('again', event.shiftKey);
+  else if (event.key === 'Escape') closeFind();
+});
+el.findNext.addEventListener('click', () => find('again'));
+el.findPrev.addEventListener('click', () => find('again', true));
+el.findClose.addEventListener('click', closeFind);
+
+document.addEventListener('keydown', (event) => {
+  const mod = MAC ? event.metaKey : event.ctrlKey;
+  if (!mod) return;
+  if (event.key === 'f') { event.preventDefault(); openFind(); }
+  else if (event.key === '=' || event.key === '+') { event.preventDefault(); zoom(1.2); }
+  else if (event.key === '-') { event.preventDefault(); zoom(1 / 1.2); }
+  else if (event.key === '0') { event.preventDefault(); fit(); }
+});
+
+// --- images: right-click to choose ---------------------------------------------------------
+
+el.viewer.addEventListener('contextmenu', async (event) => {
+  const pageEl = event.target.closest('.page');
+  if (!pageEl || !doc || !isNight()) return;
+  const page = await doc.getPage(Number(pageEl.dataset.pageNumber));
+  const r = pageEl.getBoundingClientRect();
+  const hit = darkener.imageAt(page, (event.clientX - r.left) / r.width, (event.clientY - r.top) / r.height);
+  if (!hit) return;
+  event.preventDefault();
+  showChoice(event.clientX, event.clientY, hit, page);
+});
+
+// A small menu of our own, so the choice reads in the reader's words.
+const choice = document.createElement('div');
+choice.className = 'choice';
+choice.hidden = true;
+document.body.append(choice);
+function showChoice(x, y, hit, page) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = hit.photo ? 'Darken this image' : 'Show original colours';
+  button.addEventListener('click', () => {
+    const kind = hit.photo ? 'doc' : 'photo';
+    images[hit.id] = kind;
+    api.setImage(hit.id, kind);
+    choice.hidden = true;
+    darkener.refresh(page);
+  });
+  choice.replaceChildren(button);
+  choice.hidden = false;
+  choice.style.left = `${Math.min(x, innerWidth - choice.offsetWidth - 8)}px`;
+  choice.style.top = `${Math.min(y, innerHeight - choice.offsetHeight - 8)}px`;
+}
+document.addEventListener('pointerdown', (event) => {
+  if (!choice.contains(event.target)) choice.hidden = true;
+  // The greeting goes at the first click anywhere; the live bubble stays while
+  // you read, scrollbar included, until Pip or Esc closes it.
+  if (!live && !el.say.contains(event.target) && !el.pip.contains(event.target)) hideSay();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !el.say.hidden && el.findbar.hidden) hideSay();
+});
+
+// --- dropping more PDFs ---------------------------------------------------------------------
+
+document.addEventListener('dragover', (event) => event.preventDefault());
+document.addEventListener('drop', (event) => {
+  event.preventDefault();
+  for (const file of event.dataTransfer.files) api.openDropped(file);
+  const link = event.dataTransfer.getData('text/uri-list');
+  if (!event.dataTransfer.files.length && link) api.openLink(link.split('\n')[0].trim());
+});
+
+// --- notices ------------------------------------------------------------------------------
+
+let noticeTimer = null;
+function showNotice(text, ms = 4000) {
+  clearTimeout(noticeTimer);
+  el.notice.textContent = text;
+  el.notice.hidden = false;
+  if (ms) noticeTimer = setTimeout(() => { el.notice.hidden = true; }, ms);
+}
+api.onNotice((text) => showNotice(text));

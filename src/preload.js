@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('fckBlue', {
   getState: () => ipcRenderer.invoke('state:get'),
@@ -13,4 +13,7 @@ contextBridge.exposeInMainWorld('fckBlue', {
   hide: () => ipcRenderer.send('window:hide'),
   minimize: () => ipcRenderer.send('window:minimize'),
   quit: () => ipcRenderer.send('app:quit'),
+  // A PDF or a link dropped on the window, Pip included, opens in the reader.
+  readDropped: (file) => ipcRenderer.send('reader:open-path', webUtils.getPathForFile(file)),
+  readLink: (url) => ipcRenderer.send('reader:open-path', url),
 });

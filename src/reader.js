@@ -1,0 +1,484 @@
+// The Night Reader: PDFs in a fckBlue window of their own, darkened by what is
+// on the page rather than by flipping pixels. Text and paper trade places,
+// photos keep their colours, and nothing else on the screen is touched.
+//
+// The window loads from fckblue://app/, a scheme of our own, so pdf.js can run
+// its worker, fetch its fonts and decoders, and keep a strict CSP. Only the
+// reader's files and pdf.js's assets are served from it. The renderer never
+// reads files: main reads the PDF and hands over its bytes.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { pathToFileURL } = require('url');
+const { app, BrowserWindow, Menu, protocol, net, ipcMain, dialog, shell, screen } = require('electron');
+
+const SCHEME = 'fckblue';
+const ROOT = path.join(__dirname, '..');
+const SERVED = [
+  'renderer/reader/',
+  'node_modules/pdfjs-dist/build/',
+  'node_modules/pdfjs-dist/web/',
+  'node_modules/pdfjs-dist/cmaps/',
+  'node_modules/pdfjs-dist/standard_fonts/',
+  'node_modules/pdfjs-dist/iccs/',
+  'node_modules/pdfjs-dist/wasm/',
+];
+const TYPES = {
+  '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.js': 'text/javascript',
+  '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json',
+};
+
+// Big enough for any PDF, small enough that a stray link cannot fill the disk.
+const MAX_BYTES = 200 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 30000;
+// Remembered places and image choices, newest first.
+const MAX_REMEMBERED = 200;
+
+const MAC = process.platform === 'darwin';
+const DESK = '#0C0A09';
+
+// Must run before app is ready.
+function registerScheme() {
+  protocol.registerSchemesAsPrivileged([
+    { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  ]);
+}
+
+function serveScheme() {
+  protocol.handle(SCHEME, async (request) => {
+    const url = new URL(request.url);
+    const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+    if (url.host !== 'app' || rel.split('/').includes('..') || !SERVED.some((prefix) => rel.startsWith(prefix))) {
+      return new Response('', { status: 404 });
+    }
+    const response = await net.fetch(pathToFileURL(path.join(ROOT, rel)).toString());
+    if (!response.ok) return new Response('', { status: 404 });
+    const type = TYPES[path.extname(rel)] || 'application/octet-stream';
+    return new Response(response.body, { headers: { 'content-type': type } });
+  });
+}
+
+// --- remembered state ---------------------------------------------------------
+
+let stateFile = null;
+const INKS = ['ember', 'red', 'amber', 'sepia'];
+let memory = { files: [], ink: 'ember' };
+
+function loadMemory() {
+  stateFile = path.join(app.getPath('userData'), 'reader.json');
+  try {
+    const raw = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    memory = {
+      files: Array.isArray(raw.files) ? raw.files.filter((f) => f && typeof f.key === 'string').slice(0, MAX_REMEMBERED) : [],
+      ink: INKS.includes(raw.ink) ? raw.ink : 'ember',
+    };
+  } catch {
+    memory = { files: [], ink: 'ember' };
+  }
+}
+
+let memoryTimer = null;
+function saveMemory() {
+  clearTimeout(memoryTimer);
+  memoryTimer = setTimeout(() => {
+    try {
+      fs.writeFileSync(stateFile, `${JSON.stringify(memory)}\n`);
+    } catch {
+      /* a read-only profile only loses the remembered places */
+    }
+  }, 500);
+}
+
+// A document is remembered by what it is, not where it lies: a PDF by its own
+// fingerprint. So a renamed, moved or downloaded-again
+// file keeps its place. Each entry also keeps where it was last found, its
+// title and how far you got, for the recent list.
+function remembered(key) {
+  return memory.files.find((f) => f.key === key) || { key, place: null, images: {} };
+}
+
+function remember(key, patch) {
+  const entry = { ...remembered(key), ...patch };
+  memory.files = [entry, ...memory.files.filter((f) => f.key !== key)].slice(0, MAX_REMEMBERED);
+  saveMemory();
+  recentsChanged();
+}
+
+// Places saved before documents had an identity were keyed by path, size and
+// age; such an entry moves to the document's identity the first time it opens.
+function keyFor(file, stat) {
+  return crypto.createHash('sha1').update(`${file}|${stat.size}|${stat.mtimeMs}`).digest('hex').slice(0, 16);
+}
+
+function identify(entry, { id, title, pages }) {
+  const key = `doc:${String(id).slice(0, 96)}`;
+  const known = memory.files.find((f) => f.key === key);
+  const old = !known && memory.files.find((f) => f.key === entry.pathKey);
+  if (old) memory.files = memory.files.filter((f) => f !== old);
+  entry.key = key;
+  remember(key, {
+    ...(old ? { place: old.place, images: old.images } : {}),
+    title: typeof title === 'string' ? title.slice(0, 200) : '',
+    pages: Number.isInteger(pages) ? pages : null,
+    // A fetched copy lives in temp and is gone at quit: nothing to list later.
+    path: entry.fetched ? null : entry.file,
+    at: Date.now(),
+  });
+  return remembered(key);
+}
+
+// --- recent reading ---------------------------------------------------------------
+
+let onRecents = () => {};
+let recentsTimer = null;
+function recentsChanged() {
+  clearTimeout(recentsTimer);
+  recentsTimer = setTimeout(() => onRecents(), 300);
+}
+
+// The last documents you read that are still where they were, newest first.
+function recents(count = 3) {
+  return memory.files
+    .filter((f) => f.path && f.at && fs.existsSync(f.path))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, count)
+    .map((f) => ({ path: f.path, title: f.title || path.basename(f.path), page: f.page || null, part: f.part ?? null, unit: f.unit || 'p.' }));
+}
+
+// --- fetched links ------------------------------------------------------------
+
+function tempDir() {
+  return path.join(app.getPath('temp'), 'fckBlue-reader');
+}
+
+// Emptied at launch and at quit, so a crash leaves nothing behind for long.
+function sweepTemp() {
+  try {
+    fs.rmSync(tempDir(), { recursive: true, force: true });
+  } catch {
+    /* nothing there */
+  }
+}
+
+function safeName(name, kind = 'pdf') {
+  const ext = `.${kind}`;
+  const base = (name || `document${ext}`).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 120) || `document${ext}`;
+  return base.toLowerCase().endsWith(ext) ? base : `${base}${ext}`;
+}
+
+// Redirects are followed by Chromium itself, which only ever follows them to
+// web addresses: net.fetch with manual redirects never answers in Electron's
+// main process, which left every redirecting link (Project Gutenberg's, say) to
+// time out.
+async function fetchPdf(link) {
+  let url;
+  try {
+    url = new URL(link);
+  } catch {
+    throw new Error('That is not a link.');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error('Only web links can be fetched. Drag the downloaded file instead.');
+  }
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const response = await net.fetch(url.toString(), { redirect: 'follow', signal: abort.signal, credentials: 'omit' });
+    const landed = new URL(response.url || url.toString());
+    if (landed.protocol !== 'https:' && landed.protocol !== 'http:') throw new Error('That link leads somewhere fckBlue does not fetch from.');
+    if (!response.ok) throw new Error(`The server said ${response.status}.`);
+    const declared = Number(response.headers.get('content-length'));
+    if (declared > MAX_BYTES) throw new Error('That file is over 200 MB.');
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > MAX_BYTES) throw new Error('That file is over 200 MB.');
+      chunks.push(Buffer.from(chunk));
+    }
+    const bytes = Buffer.concat(chunks);
+    const kind = kindOf(bytes);
+    if (!kind) throw new Error('That link is not a PDF.');
+    const fromHeader = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(response.headers.get('content-disposition') || '');
+    const name = safeName(fromHeader ? decodeURIComponent(fromHeader[1]) : path.basename(landed.pathname), kind);
+    fs.mkdirSync(tempDir(), { recursive: true });
+    const file = path.join(fs.mkdtempSync(path.join(tempDir(), 'f-')), name);
+    fs.writeFileSync(file, bytes);
+    return file;
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error('The link took too long to answer.');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// --- windows -------------------------------------------------------------------
+
+const windows = new Map(); // webContents id -> { win, file, key, fetched }
+// { on, phase }: whether it is Night, and how far into it ('day', 'early',
+// 'late', 'small'), which Pip's eyes follow.
+let getNight = () => ({ on: false, phase: 'day' });
+
+function sendAll(channel, payload) {
+  for (const { win } of windows.values()) {
+    if (!win.isDestroyed()) win.webContents.send(channel, payload);
+  }
+}
+
+// A PDF says so in its first bytes.
+function kindOf(bytes) {
+  if (bytes.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
+  return null;
+}
+
+async function readDoc(file) {
+  const stat = await fs.promises.stat(file);
+  if (stat.size > MAX_BYTES) throw new Error('That file is over 200 MB.');
+  const bytes = await fs.promises.readFile(file);
+  const kind = kindOf(bytes);
+  if (!kind) throw new Error('That file is not a PDF.');
+  return { bytes, stat, kind };
+}
+
+function placeWindow() {
+  const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const height = Math.round(workArea.height * 0.9);
+  const width = Math.min(workArea.width - 40, Math.round(height * 0.78));
+  return {
+    width,
+    height,
+    x: Math.round(workArea.x + (workArea.width - width) / 2),
+    y: Math.round(workArea.y + (workArea.height - height) / 2),
+  };
+}
+
+// hidden is for the tests: a window that renders but never shows.
+async function open(file, { fetched = false, hidden = false } = {}) {
+  let doc;
+  try {
+    doc = await readDoc(file);
+  } catch (err) {
+    dialog.showErrorBox('fckBlue cannot open this', err.message);
+    return null;
+  }
+  // The same file twice is one window.
+  const pathKey = keyFor(file, doc.stat);
+  for (const entry of windows.values()) {
+    if (entry.pathKey === pathKey && !entry.win.isDestroyed()) {
+      if (entry.win.isMinimized()) entry.win.restore();
+      entry.win.focus();
+      return entry.win;
+    }
+  }
+
+  const win = new BrowserWindow({
+    ...placeWindow(),
+    minWidth: 420,
+    minHeight: 360,
+    show: false,
+    title: path.basename(file).replace(/\.pdf$/i, ''),
+    backgroundColor: DESK,
+    // The page draws its own bar; the window's controls sit inside it.
+    ...(MAC
+      ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } }
+      : { titleBarStyle: 'hidden', titleBarOverlay: { color: '#161412', symbolColor: '#A39A90', height: 46 } }),
+    webPreferences: {
+      preload: path.join(__dirname, 'reader-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: !hidden,
+    },
+  });
+  if (!MAC) win.removeMenu();
+  const id = win.webContents.id;
+  windows.set(id, { win, file, pathKey, key: null, fetched });
+  if (!fetched) app.addRecentDocument(file);
+  // fckBlue lives in the menu bar, but a document is something you switch to:
+  // while a reader is open, fckBlue has a Dock icon and a place in ⌘-Tab.
+  if (MAC && !hidden && app.dock) app.dock.show();
+  win.on('closed', () => {
+    windows.delete(id);
+    if (MAC && app.dock && ![...windows.values()].some((e) => !e.win.isDestroyed() && e.win.isVisible())) app.dock.hide();
+  });
+
+  // Links in a PDF open in the browser; the reader itself never navigates.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+
+  if (!hidden) win.once('ready-to-show', () => win.show());
+  // The page asks once its module has loaded and is listening; pdf.js loads
+  // asynchronously, so a send on did-finish-load could arrive to nobody.
+  windows.get(id).send = () => {
+    win.webContents.send('reader:document', {
+      name: path.basename(file),
+      kind: doc.kind,
+      bytes: doc.bytes,
+      ink: memory.ink,
+      night: getNight(),
+    });
+  };
+  win.loadURL(`${SCHEME}://app/renderer/reader/reader.html`);
+  return win;
+}
+
+async function openLink(link, { hidden = false } = {}) {
+  try {
+    return open(await fetchPdf(link), { fetched: true, hidden });
+  } catch (err) {
+    dialog.showErrorBox('fckBlue cannot open this link', err.message);
+    return null;
+  }
+}
+
+async function chooseAndOpen() {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: 'Read a PDF',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (!canceled) for (const file of filePaths) await open(file);
+}
+
+// Anything that looks like a PDF path, or a web link.
+function openAny(target) {
+  if (!target) return;
+  if (/^https?:\/\//i.test(target)) openLink(target);
+  else if (/\.pdf$/i.test(target) && fs.existsSync(target)) open(path.resolve(target));
+}
+
+// --- handing a file to another app -------------------------------------------------
+
+// A fetched file lives in fckBlue's temp folder, which is emptied at quit, so
+// another app gets a copy in Downloads: the same bytes already there are reused,
+// otherwise the name gets a number, the way browsers do it.
+function keepInDownloads(file) {
+  const dir = app.getPath('downloads');
+  const bytes = fs.readFileSync(file);
+  const { name, ext } = path.parse(file);
+  for (let n = 1; n < 1000; n++) {
+    const candidate = path.join(dir, n === 1 ? `${name}${ext}` : `${name} (${n})${ext}`);
+    if (!fs.existsSync(candidate)) {
+      fs.writeFileSync(candidate, bytes);
+      return { file: candidate, saved: true };
+    }
+    if (fs.statSync(candidate).size === bytes.length && fs.readFileSync(candidate).equals(bytes)) return { file: candidate, saved: false };
+  }
+  return { file, saved: false };
+}
+
+const defaults = require('./reader-default');
+
+async function openIn(entry) {
+  let { file } = entry;
+  let saved = false;
+  if (entry.fetched) ({ file, saved } = keepInDownloads(file));
+  if (!MAC) {
+    // Windows' own "Open with" chooser.
+    require('child_process').spawn('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', file], { detached: true, stdio: 'ignore' }).unref();
+  } else if (defaults.isDefault()) {
+    // fckBlue is the default, so the default would just open it here again.
+    require('child_process').spawn('open', ['-a', 'Preview', file], { detached: true, stdio: 'ignore' }).unref();
+  } else {
+    await shell.openPath(file);
+  }
+  return { saved, file };
+}
+
+// --- ipc -------------------------------------------------------------------------
+
+function entryFor(event) {
+  return windows.get(event.sender.id);
+}
+
+function registerIpc() {
+  ipcMain.on('reader:ready', (event) => {
+    const entry = entryFor(event);
+    if (entry && entry.send) entry.send();
+  });
+
+  // The reader says what the document is once it has read it, and gets back
+  // what was remembered about it.
+  ipcMain.handle('reader:identify', (event, info) => {
+    const entry = entryFor(event);
+    if (!entry || !info || (typeof info.id !== 'string' && typeof info.id !== 'number')) return { place: null, images: {} };
+    const known = identify(entry, info);
+    return { place: known.place || null, images: known.images || {} };
+  });
+
+  // Where you are, and how far through as a fraction, for Pip and the recent list.
+  ipcMain.on('reader:place', (event, { place, page, part, unit } = {}) => {
+    const entry = entryFor(event);
+    if (!entry || !entry.key || typeof place !== 'string' || place.length > 200) return;
+    remember(entry.key, {
+      place,
+      page: Number.isInteger(page) ? page : null,
+      part: typeof part === 'number' ? Math.min(1, Math.max(0, part)) : null,
+      unit: unit === 'ch.' ? 'ch.' : 'p.',
+      at: Date.now(),
+    });
+  });
+
+  // An image's treatment, chosen by right-click: 'photo', 'doc', or null to forget.
+  ipcMain.on('reader:image', (event, { id, kind }) => {
+    const entry = entryFor(event);
+    if (!entry || !entry.key || typeof id !== 'string' || id.length > 64) return;
+    const images = { ...remembered(entry.key).images };
+    if (kind === 'photo' || kind === 'doc') images[id] = kind;
+    else delete images[id];
+    remember(entry.key, { images });
+  });
+
+  // The ink is one choice for every reader, kept across files and launches.
+  ipcMain.on('reader:ink', (_event, ink) => {
+    if (!INKS.includes(ink) || ink === memory.ink) return;
+    memory.ink = ink;
+    saveMemory();
+    sendAll('reader:ink', ink);
+  });
+
+  ipcMain.handle('reader:open-in', async (event) => {
+    const entry = entryFor(event);
+    return entry ? openIn(entry) : null;
+  });
+
+  ipcMain.on('reader:open-path', (_event, file) => {
+    if (typeof file === 'string') openAny(file);
+  });
+
+  ipcMain.on('reader:menu', (event) => {
+    const entry = entryFor(event);
+    if (!entry) return;
+    const menu = Menu.buildFromTemplate([
+      { label: 'Open in…', click: async () => {
+        const result = await openIn(entry);
+        if (result && result.saved) event.sender.send('reader:notice', 'Saved to Downloads');
+      } },
+      { label: MAC ? 'Show in Finder' : 'Show in folder', enabled: !entry.fetched, click: () => shell.showItemInFolder(entry.file) },
+      { type: 'separator' },
+      defaults.menuItem((text) => event.sender.send('reader:notice', text)),
+    ]);
+    menu.popup({ window: entry.win });
+  });
+}
+
+function init(hooks) {
+  getNight = hooks.getNight;
+  if (hooks.onRecents) onRecents = hooks.onRecents;
+  serveScheme();
+  loadMemory();
+  sweepTemp();
+  registerIpc();
+}
+
+module.exports = {
+  registerScheme, init, open, openLink, openAny, chooseAndOpen, sweepTemp, recents,
+  // Main tells every reader when Night changes.
+  setNight: (night) => sendAll('reader:night', night),
+};

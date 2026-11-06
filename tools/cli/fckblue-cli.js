@@ -127,11 +127,34 @@ function render() {
   process.stdout.write(`${ESC}[H${frame.join('\n')}\n${ESC}[0J`);
 }
 
+// A path is made absolute here, where the shell's folder is known, and the
+// target URI-encoded, since the socket splits commands on spaces.
+function readTarget(value) {
+  const target = /^https?:\/\//i.test(value) ? value : path.resolve(value);
+  return encodeURIComponent(target);
+}
+
+function prepare(args) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--read' && i + 1 < args.length) out.push('--read', readTarget(args[++i]));
+    else if (args[i].startsWith('--read=')) out.push(`--read=${readTarget(args[i].slice(7))}`);
+    else out.push(args[i]);
+  }
+  return out;
+}
+
 async function runFlags(args) {
   if (args.includes('--help') || args.includes('-h')) {
     console.log('usage: fckblue [--mode normal|redonly|noblue] [--intensity 0-100]');
     console.log('               [--brightness 20-100] [--schedule on|off]');
+    console.log('               [--read file.pdf|link]');
     console.log('       fckblue            this panel opens instead');
+    return;
+  }
+  if (args.includes('--read') || args.some((a) => a.startsWith('--read='))) {
+    await send(prepare(args));
+    console.log(`${DIM}  ● opening in the reader${RST}`);
     return;
   }
   await send(args);

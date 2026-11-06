@@ -1,6 +1,6 @@
 // Night: one span of the day, from `start` to `end`, wrapping past midnight.
 // Everything fckBlue does on its own for reading in the dark keys off it: the
-// system's dark appearance.
+// system's dark appearance and the reader's dark pages.
 // Nothing automatic happens outside it.
 
 const DAY = 24 * 60;

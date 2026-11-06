@@ -37,11 +37,13 @@ A white page is mostly lit pixels. The same text light on dark gives off a fract
 
 - **Night** is one dark band on the schedule, with two edges you drag (or set in Settings). Everything below follows it, and nothing happens by itself outside it. An edge sitting on a point moves with that point. Night can also **start with the sun**: sunset plus an offset, worked out on the device from the time zone you are in, so it moves with the seasons and follows you when you travel. The morning end stays your own time.
 - **Dark appearance at night** (Settings) switches the system to dark for the night and back after. Every app and site with a dark mode then uses its own, photos untouched. fckBlue only ever puts back what it changed: switch it by hand in between and your choice stands for the rest of that night. Quitting puts it back too. On a Mac it asks for permission once, when you turn it on, never at night; if the permission is missing, the tray says so quietly.
+- **The Night Reader** opens PDFs in a window of its own. At night the pages turn to warm dark paper written in **Ember**, a soft coral-red, or in red, amber or sepia, one click away in the bar. Text keeps its weight, and photos keep their colours, a little dimmed. Each image is judged on its own pixels: plots, screenshots, line art and scanned pages darken with the text, photos do not, and labels drawn on a photo keep the colours they were made with. Right-click an image to change its treatment. Long documents get a contents sheet beside the pages that marks where you are. Pip sits in the bar: its eyes follow the night, and it remembers your place by the document itself, so a renamed or re-downloaded file opens where you left it. The tray lists what you read last, with the page. Drop a PDF or a link on Pip, the window or the menu-bar icon, pick **Read a PDF…** in the tray, use **Open with › fckBlue**, or `fckBlue --read paper.pdf`. By day it shows pages as they are.
 - **Brightness rides the curve.** Each schedule point has a brightness as well as a strength, held or glided the same way, and it multiplies each display's own setting. It keeps following the schedule even after you pick a colour by hand.
 
 Some content is better darkened where it lives. Once:
 
 - **Sites:** [Dark Reader](https://darkreader.org) with *Automation › System color scheme* follows Dark appearance at night. It is free for Chrome, Edge and Firefox; the Safari version is paid, and Safari alone still darkens every site that has its own dark mode.
+- **PDFs in the browser** show in a viewer nothing outside the browser can darken well. Drag the tab's link or the finished download onto Pip. If you read many, set the browser to download PDFs (*Site settings › PDF documents*) and choose **Make fckBlue my PDF reader** from the reader's **⋯** menu.
 - **Word and Outlook** darken their pages in dark appearance when Office's theme follows the system. Excel and PowerPoint keep white canvases.
 - **Skim** on a Mac has *Invert colors in Dark Mode*, which then follows Night too.
 
@@ -62,6 +64,7 @@ Some content is better darkened where it lives. Once:
 fckBlue --mode redonly --intensity 60
 fckBlue --brightness 50
 fckBlue --schedule off
+fckBlue --read paper.pdf
 ```
 
 A second launch passes these to the running app over a local pipe, which makes it easy to drive from scripts or a Stream Deck. Values are fractions (`0.6`) or percentages (`60`). Run `fckBlue` with no arguments in a terminal to get a small control panel right in the terminal.
@@ -81,7 +84,7 @@ npm run dist       # NSIS installer in dist/
 npm run dist:mac   # .dmg and .zip for Apple silicon in dist/
 npm run icons      # redraw app + tray icons from Pip's SVG
 npm run readme-art # redraw the pictures in this README
-npm test           # the schedule, Night and appearance checks
+npm test           # the schedule, Night, image and reader checks
 ```
 
 <p align="center">

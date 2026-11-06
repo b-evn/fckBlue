@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:;" />
+  <title>fckBlue Reader</title>
+  <link rel="stylesheet" href="/node_modules/pdfjs-dist/web/pdf_viewer.css" />
+  <link rel="stylesheet" href="reader.css" />
+</head>
+<body class="night" data-ink="ember">
+  <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <!-- The night page, in three steps: lightness inverted (hue kept as the look
+           says), a weight correction for text, then the ink laid on the paper.
+           dark.js fills in the numbers for the chosen look. -->
+      <filter id="fck-darken" color-interpolation-filters="sRGB">
+        <feColorMatrix id="fck-dk-invert" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
+        <feComponentTransfer id="fck-dk-weight">
+          <feFuncR type="gamma" amplitude="1" exponent="1" offset="0" />
+          <feFuncG type="gamma" amplitude="1" exponent="1" offset="0" />
+          <feFuncB type="gamma" amplitude="1" exponent="1" offset="0" />
+        </feComponentTransfer>
+        <feColorMatrix id="fck-dk-ink" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
+      </filter>
+
+      <!-- Night Pip: the app's glass, carrying a lantern of the ink's colour. -->
+      <linearGradient id="np-fill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#2E2823" stop-opacity="0.92" />
+        <stop offset="1" stop-color="#120E0B" stop-opacity="0.95" />
+      </linearGradient>
+      <linearGradient id="np-edge" x1="0.1" y1="0" x2="0.9" y2="1">
+        <stop offset="0" stop-color="#FFFBF4" stop-opacity="0.85" />
+        <stop offset="0.35" stop-color="#FFF6EA" stop-opacity="0.18" />
+        <stop offset="0.8" style="stop-color: var(--ink); stop-opacity: 0.45" />
+        <stop offset="1" style="stop-color: var(--ink); stop-opacity: 0.85" />
+      </linearGradient>
+      <radialGradient id="np-lantern" cx="0.5" cy="0.85" r="0.75">
+        <stop offset="0" style="stop-color: var(--ink); stop-opacity: 0.95" />
+        <stop offset="0.55" style="stop-color: var(--ink); stop-opacity: 0.35" />
+        <stop offset="1" style="stop-color: var(--ink); stop-opacity: 0" />
+      </radialGradient>
+      <clipPath id="np-clip"><rect x="8" y="8" width="84" height="76" rx="30" /></clipPath>
+      <filter id="np-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" /></filter>
+    </defs>
+    <symbol id="night-pip" viewBox="0 0 100 92">
+      <rect x="8" y="8" width="84" height="76" rx="30" fill="url(#np-fill)" />
+      <g clip-path="url(#np-clip)">
+        <ellipse class="lantern" cx="50" cy="84" rx="46" ry="30" fill="url(#np-lantern)" />
+        <path d="M18 34 C 18 20, 30 14, 46 13 C 32 17, 23 24, 22 36 Z" fill="#FFFFFF" opacity="0.18" />
+      </g>
+      <rect x="8.75" y="8.75" width="82.5" height="74.5" rx="29.5" fill="none" stroke="url(#np-edge)" stroke-width="1.5" />
+      <path d="M30 12.5 C 40 10, 60 10, 70 12.5" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" opacity="0.55" filter="url(#np-soft)" />
+      <g class="eyes" fill="#FFE9DA">
+        <g class="awake"><g class="blink"><rect x="35" y="36" width="9" height="19" rx="4.5" /><rect x="56" y="36" width="9" height="19" rx="4.5" /></g></g>
+        <g class="drowsy"><g class="blink"><path d="M35 45h9v4.5a4.5 4.5 0 0 1-9 0Z" /><path d="M56 45h9v4.5a4.5 4.5 0 0 1-9 0Z" /></g></g>
+        <g class="sleepy" fill="none" stroke="#FFE9DA" stroke-width="2.6" stroke-linecap="round"><path d="M34.5 47 q5 4.5 10 0" /><path d="M55.5 47 q5 4.5 10 0" /></g>
+      </g>
+    </symbol>
+
+    <!-- Drawn on fckBlue's 16-unit grid, like the main window's icons. -->
+    <symbol id="i-zoom-out" viewBox="0 0 16 16"><path d="M4 8h8" /></symbol>
+    <symbol id="i-zoom-in" viewBox="0 0 16 16"><path d="M4 8h8M8 4v8" /></symbol>
+    <symbol id="i-find" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.25" /><path d="M10.25 10.25 13.5 13.5" /></symbol>
+    <symbol id="i-night" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75" /><path d="M8 2.25a5.75 5.75 0 0 1 0 11.5Z" fill="currentColor" /></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><path d="M4 8h.01M8 8h.01M12 8h.01" stroke-width="2.2" /></symbol>
+    <symbol id="i-prev" viewBox="0 0 16 16"><path d="M9.75 3.75 5.5 8l4.25 4.25" /></symbol>
+    <symbol id="i-next" viewBox="0 0 16 16"><path d="M6.25 3.75 10.5 8l-4.25 4.25" /></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></symbol>
+    <symbol id="i-contents" viewBox="0 0 16 16"><path d="M6 4.5h7.5M6 8h7.5M8 11.5h5.5" /><path d="M2.75 4.5h.01M2.75 8h.01M4.75 11.5h.01" stroke-width="2" /></symbol>
+  </svg>
+
+  <header class="bar">
+    <span class="bar-start">
+      <button class="icon-button" id="contents-toggle" type="button" aria-label="Contents" aria-pressed="false" hidden><svg class="icon" aria-hidden="true"><use href="#i-contents" /></svg></button>
+      <button class="pip" id="pip" type="button" data-phase="day" aria-label="Where you are">
+        <svg viewBox="0 0 100 92" aria-hidden="true"><use href="#night-pip" /></svg>
+      </button>
+      <span class="title"><b id="title"></b><span id="file"></span></span>
+    </span>
+    <span class="bar-end">
+      <span class="pages">
+        <input id="page" type="text" inputmode="numeric" aria-label="Page" />
+        <span id="count"></span>
+      </span>
+      <span class="divider" aria-hidden="true"></span>
+      <span class="zoom">
+        <button class="icon-button" id="zoom-out" type="button" aria-label="Smaller"><svg class="icon" aria-hidden="true"><use href="#i-zoom-out" /></svg></button>
+        <button class="zoom-value" id="zoom-value" type="button" title="Fit width"></button>
+        <button class="icon-button" id="zoom-in" type="button" aria-label="Larger"><svg class="icon" aria-hidden="true"><use href="#i-zoom-in" /></svg></button>
+      </span>
+      <span class="divider" aria-hidden="true"></span>
+      <button class="night-chip" id="night-toggle" type="button" aria-pressed="true">
+        <svg class="icon" aria-hidden="true"><use href="#i-night" /></svg><span>Night</span>
+      </button>
+      <span class="inks" id="inks" role="radiogroup" aria-label="Ink">
+        <button type="button" role="radio" data-ink="ember" title="Ember" aria-label="Ember ink"></button>
+        <button type="button" role="radio" data-ink="red" title="Red" aria-label="Red ink"></button>
+        <button type="button" role="radio" data-ink="amber" title="Amber" aria-label="Amber ink"></button>
+        <button type="button" role="radio" data-ink="sepia" title="Sepia" aria-label="Sepia ink"></button>
+      </span>
+      <span class="divider" aria-hidden="true"></span>
+      <button class="icon-button" id="find-toggle" type="button" aria-label="Find"><svg class="icon" aria-hidden="true"><use href="#i-find" /></svg></button>
+      <button class="icon-button" id="more" type="button" title="More" aria-label="More"><svg class="icon" aria-hidden="true"><use href="#i-more" /></svg></button>
+    </span>
+    <span class="progress" id="progress" aria-hidden="true"></span>
+  </header>
+
+  <div class="say" id="say" role="status" hidden></div>
+
+  <div class="findbar" id="findbar" hidden>
+    <svg class="icon" aria-hidden="true"><use href="#i-find" /></svg>
+    <input id="find-input" type="search" placeholder="Find in document" aria-label="Find in document" />
+    <span class="find-count" id="find-count"></span>
+    <button class="icon-button" id="find-prev" type="button" aria-label="Previous match"><svg class="icon" aria-hidden="true"><use href="#i-prev" /></svg></button>
+    <button class="icon-button" id="find-next" type="button" aria-label="Next match"><svg class="icon" aria-hidden="true"><use href="#i-next" /></svg></button>
+    <button class="icon-button" id="find-close" type="button" aria-label="Close find"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg></button>
+  </div>
+
+  <!-- The document's own contents, when it has any: opened by you, closed by you. -->
+  <aside class="contents" id="contents" aria-label="Contents" hidden>
+    <div class="contents-head">
+      <b>Contents</b>
+      <button class="icon-button" id="contents-close" type="button" aria-label="Close contents"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg></button>
+    </div>
+    <ol class="contents-list" id="contents-list"></ol>
+  </aside>
+
+  <div id="container" tabindex="-1">
+    <div id="viewer" class="pdfViewer"></div>
+  </div>
+
+  <!-- While the document opens: Pip, quietly. -->
+  <div class="opening" id="opening" aria-hidden="true">
+    <svg class="pip-big" viewBox="0 0 100 92" data-phase="early"><use href="#night-pip" /></svg>
+  </div>
+
+  <div class="notice" id="notice" role="status" hidden></div>
+
+  <script type="module" src="reader.js"></script>
+</body>
+</html>

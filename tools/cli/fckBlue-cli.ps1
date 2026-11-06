@@ -202,10 +202,26 @@ if ($args.Count -gt 0) {
   if ($args -contains '--help' -or $args -contains '-h') {
     Write-Host 'usage: fckBlue [--mode normal|redonly|noblue|mono] [--intensity 0-100]'
     Write-Host '               [--brightness 20-100] [--schedule on|off]'
+    Write-Host '               [--read file.pdf|link]'
     Write-Host '       fckBlue            this panel opens instead'
     exit 0
   }
-  Send $args
+  # A path is made absolute here, where the folder is known, and the target
+  # URI-encoded, since the pipe splits commands on spaces.
+  $out = @()
+  for ($j = 0; $j -lt $args.Count; $j++) {
+    if ($args[$j] -eq '--read' -and $j + 1 -lt $args.Count) {
+      $t = [string]$args[$j + 1]
+      if (-not ($t.StartsWith('http://') -or $t.StartsWith('https://'))) {
+        if (-not [IO.Path]::IsPathRooted($t)) { $t = Join-Path (Get-Location).Path $t }
+        $t = [IO.Path]::GetFullPath($t)
+      }
+      $out += '--read'
+      $out += [Uri]::EscapeDataString($t)
+      $j++
+    } else { $out += [string]$args[$j] }
+  }
+  Send $out
   Start-Sleep -Milliseconds 350
   $s = Get-State
   if ($s) {

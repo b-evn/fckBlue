@@ -273,6 +273,8 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 }
 
 .pip-button.boop .pip-body { animation: pip-boop 420ms var(--ease); }
+/* Something held over the window: Pip rises to take it. */
+body[data-drop] .pip-body { animation: none; transform: translateY(-8px) scale(1.04); transition: transform 220ms var(--ease); }
 @keyframes pip-boop {
   0% { transform: scale(1, 1); }
   30% { transform: scale(1.08, 0.9); }

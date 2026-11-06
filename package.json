@@ -14,10 +14,11 @@
     "dist": "electron-builder --win",
     "predist:mac": "npm run icons",
     "dist:mac": "electron-builder --mac",
-    "test": "node tools/test-schedule.js && node tools/test-night.js && node tools/test-appearance.js"
+    "test": "node tools/test-schedule.js && node tools/test-night.js && node tools/test-appearance.js && node --no-warnings tools/test-classifier.mjs && electron tools/test-reader.js"
   },
   "dependencies": {
-    "koffi": "^3.3.0"
+    "koffi": "^3.3.0",
+    "pdfjs-dist": "6.4.299"
   },
   "devDependencies": {
     "electron": "^44.0.1",
@@ -51,7 +52,11 @@
         { "from": "tools/cli", "to": "cli", "filter": ["fckblue", "fckblue-cli.js"] }
       ]
     },
+    "fileAssociations": [
+      { "ext": "pdf", "name": "PDF Document", "role": "Viewer", "rank": "Alternate" }
+    ],
     "nsis": {
+      "include": "build/installer.nsh",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,

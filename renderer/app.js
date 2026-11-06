@@ -738,6 +738,24 @@ document.addEventListener('pointerdown', hideTip);
 document.addEventListener('scroll', hideTip, true);
 window.addEventListener('blur', hideTip);
 
+// A PDF dropped anywhere on the window opens in the reader, as does a
+// link to one. Pip leans in while something is held over the window.
+document.addEventListener('dragover', (event) => {
+  event.preventDefault();
+  el.body.toggleAttribute('data-drop', true);
+});
+document.addEventListener('dragleave', (event) => {
+  if (!event.relatedTarget) el.body.removeAttribute('data-drop');
+});
+document.addEventListener('drop', (event) => {
+  event.preventDefault();
+  el.body.removeAttribute('data-drop');
+  const files = [...event.dataTransfer.files].filter((f) => /\.pdf$/i.test(f.name));
+  for (const file of files) api.readDropped(file);
+  const link = event.dataTransfer.getData('text/uri-list');
+  if (!files.length && link) api.readLink(link.split('\n')[0].trim());
+});
+
 $('minimize').addEventListener('click', () => api.minimize());
 $('close').addEventListener('click', () => api.hide());
 

@@ -11,7 +11,11 @@ const store = require('./store');
 const scheduler = require('./scheduler');
 const night = require('./night');
 const appearanceControl = require('./appearance');
+const reader = require('./reader');
 const sun = require('./sun');
+
+// The reader's own scheme has to be declared before the app is ready.
+reader.registerScheme();
 const net = require('net');
 
 const MAC = process.platform === 'darwin';
@@ -47,7 +51,7 @@ let quitting = false;
 // CLI_FLAGS, which is declared further down; calling it this early would be
 // a temporal-dead-zone error that crashes the app at startup.
 let startedHidden = process.argv.includes('--hidden') || process.argv.some((a) =>
-  a === '--mode' || a === '--intensity' || a === '--brightness' || a === '--schedule');
+  a === '--mode' || a === '--intensity' || a === '--brightness' || a === '--schedule' || a === '--read');
 
 // --- applying -------------------------------------------------------------
 
@@ -87,13 +91,19 @@ function settle() {
 
 // Verbs a second invocation can carry. Anything else in argv (like --hidden) is
 // not a command, so a plain relaunch still toggles the window.
-const CLI_FLAGS = ['mode', 'intensity', 'brightness', 'schedule'];
+const CLI_FLAGS = ['mode', 'intensity', 'brightness', 'schedule', 'read'];
 
 // A handoff can arrive before the store is loaded (it races app startup), so
 // commands are buffered until boot completes; otherwise a save made during
 // startup is clobbered when store.load() replaces the config wholesale.
 let cliBuffer = null;
 let booted = false;
+// PDFs asked for before the app was ready, by "Open with" or a launch argument.
+const pendingPdfs = [];
+
+function pdfArgs(argv) {
+  return argv.filter((a) => typeof a === 'string' && !a.startsWith('--') && /\.pdf$/i.test(a));
+}
 
 
 function hasCliArgs(argv) {
@@ -189,6 +199,7 @@ function applyCliArgs(argv) {
   const intensity = cliValue(argv, 'intensity');
   const brightness = cliValue(argv, 'brightness');
   const schedule = cliValue(argv, 'schedule');
+  const read = cliValue(argv, 'read');
 
   if (isMode(mode)) {
     setMode(mode, intensity === null ? undefined : parsePercent(intensity), { animate: false });
@@ -213,6 +224,18 @@ function applyCliArgs(argv) {
     timer.refresh({ fire: on });
     syncTray();
     pushState();
+  }
+
+  // The terminal clients send the target URI-encoded, since the pipe splits on
+  // spaces; a raw path decodes to itself.
+  if (read !== null) {
+    let target = read;
+    try {
+      target = decodeURIComponent(read);
+    } catch {
+      /* a raw path with a stray % */
+    }
+    reader.openAny(target);
   }
 }
 
@@ -267,6 +290,14 @@ const nightLook = (() => {
   });
 })();
 
+const isNight = () => night.contains(store.get().schedule.night, night.minuteOfDay(new Date()));
+// How far into Night it is, in thirds, which the reader's Pip shows in its eyes.
+function nightState() {
+  if (!isNight()) return { on: false, phase: 'day' };
+  return { on: true, phase: night.phaseOf(store.get().schedule.night, new Date()) };
+}
+let wasNight = null;
+
 // --- night by the sun ----------------------------------------------------------
 
 // Where the sun is reckoned from: the time zone you are in, so it follows you.
@@ -307,10 +338,16 @@ function followSun() {
   }
 }
 
-// The start or end of Night: the appearance follows.
+// The start or end of Night: the appearance follows and readers turn their pages.
 function nightTick() {
   followSun();
   if (nightLook) nightLook.tick().then(pushState);
+  const now = nightState();
+  const key = `${now.on}|${now.phase}`;
+  if (key !== wasNight) {
+    wasNight = key;
+    reader.setNight(now);
+  }
 }
 
 // --- schedule -------------------------------------------------------------
@@ -416,6 +453,17 @@ function toggleWindow(trayBounds) {
 
 let trayMenu = null;
 
+// The last documents you read, each with where you left off: back to a book at
+// night in one click.
+function recentItems() {
+  const shorten = (text) => (text.length > 42 ? `${text.slice(0, 41)}…` : text);
+  const items = reader.recents(3).map((r) => {
+    const where = [r.page ? `${r.unit} ${r.page}` : '', r.part !== null ? `${Math.round(r.part * 100)}%` : ''].filter(Boolean).join(' · ');
+    return { label: where ? `${shorten(r.title)}  ·  ${where}` : shorten(r.title), click: () => reader.open(r.path) };
+  });
+  return items.length ? [{ label: 'Reading', enabled: false }, ...items, { type: 'separator' }] : [];
+}
+
 function buildTrayMenu() {
   const { mode, schedule } = store.get();
   trayMenu = Menu.buildFromTemplate([
@@ -438,6 +486,8 @@ function buildTrayMenu() {
         pushState();
       },
     },
+    ...recentItems(),
+    { label: 'Read a PDF…', click: () => reader.chooseAndOpen() },
     { label: 'Open fckBlue', click: () => toggleWindow() },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
@@ -452,6 +502,8 @@ function createTray() {
   // The click usually says where the icon is; when it does not, ask the tray.
   tray.on('click', (_event, bounds) => toggleWindow(bounds && bounds.width ? bounds : tray.getBounds()));
   if (MAC) tray.on('right-click', () => tray.popUpContextMenu(trayMenu));
+  // A PDF dropped on Pip in the menu bar opens in the reader.
+  if (MAC) tray.on('drop-files', (_event, files) => files.forEach(reader.openAny));
   syncTray();
 }
 
@@ -594,6 +646,13 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
       else cliBuffer = handoff;
       return;
     }
+    // Windows "Open with" hands a second instance the file to open.
+    const pdfs = pdfArgs(handoff);
+    if (pdfs.length) {
+      if (booted) pdfs.forEach(reader.openAny);
+      else pendingPdfs.push(...pdfs);
+      return;
+    }
     // A duplicate login launch (or Windows restoring apps at sign-in) carries
     // --hidden too; it must not pop the window the first launch kept in the tray.
     if (handoff.includes('--hidden')) return;
@@ -610,6 +669,13 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     else showWindow();
   });
 
+  // macOS hands files to open here, from Finder's "Open with", sometimes before ready.
+  app.on('open-file', (event, file) => {
+    event.preventDefault();
+    if (booted) reader.openAny(file);
+    else pendingPdfs.push(file);
+  });
+
   app.whenReady().then(() => {
     // A menu-bar app: Pip in the menu bar, no Dock icon. The packaged app says so
     // in its Info.plist; this covers npm start.
@@ -617,6 +683,11 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     store.load();
     filter.init();
     registerIpc();
+    reader.init({ getNight: nightState, onRecents: syncTray });
+    // A launch that came to open a document (Finder's open-file before ready, or
+    // a Windows "Open with" path in argv) shows the reader, not the main window.
+    if (!hasCliArgs(process.argv)) pendingPdfs.push(...pdfArgs(process.argv.slice(1)));
+    if (pendingPdfs.length) startedHidden = true;
     // A hidden start builds no window at all; toggleWindow creates it on first
     // open. Nothing can show what does not exist, and the tray-only app skips a
     // renderer process it may never need.
@@ -635,6 +706,7 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     cliBuffer = null;
     if (pending) applyCliArgs(pending);
     startCliPipe();
+    pendingPdfs.splice(0).forEach(reader.openAny);
 
     try {
       globalShortcut.register(store.get().hotkey, () => setMode(nextMode(store.get().mode), undefined, { animate: true }));
@@ -689,6 +761,7 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
       () => timer.stop(),
       // Like the colour: whatever fckBlue switched goes back when it quits.
       () => nightLook && nightLook.restoreSync(),
+      () => reader.sweepTemp(),
       () => store.flush(),
       () => globalShortcut.unregisterAll(),
       () => filter.shutdown(),
