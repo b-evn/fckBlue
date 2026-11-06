@@ -68,6 +68,7 @@ function pushState() {
     scheduleDim: timer ? timer.dim() : 1,
     appearance: { available: !!nightLook, status: nightLook ? nightLook.status() : 'off' },
     sun: sunState(),
+    reading: { shelf: reader.shelf(), ink: reader.ink(), inks: reader.INKS, default: reader.readerDefault() },
   };
   if (win && !win.isDestroyed()) win.webContents.send('state:changed', payload);
   return payload;
@@ -439,6 +440,20 @@ function showWindow(trayBounds) {
   win.focus();
 }
 
+// The window, on one of its tabs: the tray's "All reading…".
+function openPanel(name) {
+  const send = () => win.webContents.send('panel:show', name);
+  const bounds = tray ? tray.getBounds() : undefined;
+  if (!win || win.isDestroyed()) {
+    startedHidden = false;
+    createWindow(bounds);
+    win.webContents.once('did-finish-load', send);
+    return;
+  }
+  showWindow(bounds);
+  send();
+}
+
 function toggleWindow(trayBounds) {
   if (!win || win.isDestroyed()) {
     startedHidden = false; // asked for on purpose, so do not honour --hidden again
@@ -458,10 +473,12 @@ let trayMenu = null;
 function recentItems() {
   const shorten = (text) => (text.length > 42 ? `${text.slice(0, 41)}…` : text);
   const items = reader.recents(3).map((r) => {
-    const where = [r.page ? `${r.unit} ${r.page}` : '', r.part !== null ? `${Math.round(r.part * 100)}%` : ''].filter(Boolean).join(' · ');
-    return { label: where ? `${shorten(r.title)}  ·  ${where}` : shorten(r.title), click: () => reader.open(r.path) };
+    const how = r.finished ? 'finished' : r.part !== null ? `${Math.round(r.part * 100)}%` : '';
+    const where = [r.page && !r.finished ? `${r.unit} ${r.page}` : '', how].filter(Boolean).join(' · ');
+    return { label: where ? `${shorten(r.title)}  ·  ${where}` : shorten(r.title), click: () => reader.openRemembered(r.key) };
   });
-  return items.length ? [{ label: 'Reading', enabled: false }, ...items, { type: 'separator' }] : [];
+  if (!items.length) return [];
+  return [{ label: 'Reading', enabled: false }, ...items, { label: 'All reading…', click: () => openPanel('reading') }, { type: 'separator' }];
 }
 
 function buildTrayMenu() {
@@ -624,6 +641,20 @@ function registerIpc() {
     return pushState();
   });
 
+  // The Reading tab: the shelf, the ink, and fckBlue as the PDF reader.
+  ipcMain.on('reading:open', (_e, key) => {
+    if (typeof key === 'string') reader.openRemembered(key);
+  });
+  ipcMain.on('reading:choose', () => reader.chooseAndOpen());
+  ipcMain.handle('reading:forget', (_e, key) => reader.forget(typeof key === 'string' ? key : undefined));
+  ipcMain.on('reading:restore', (_e, entries) => reader.restore(entries));
+  ipcMain.on('reading:ink', (_e, ink) => reader.setInk(ink));
+  ipcMain.handle('reading:default', () => {
+    const said = reader.makeReaderDefault();
+    pushState();
+    return said;
+  });
+
   ipcMain.on('window:hide', () => win && win.hide());
   ipcMain.on('window:minimize', () => win && win.minimize());
   ipcMain.on('app:quit', () => app.quit());
@@ -683,7 +714,7 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     store.load();
     filter.init();
     registerIpc();
-    reader.init({ getNight: nightState, onRecents: syncTray });
+    reader.init({ getNight: nightState, onRecents: () => { syncTray(); pushState(); } });
     // A launch that came to open a document (Finder's open-file before ready, or
     // a Windows "Open with" path in argv) shows the reader, not the main window.
     if (!hasCliArgs(process.argv)) pendingPdfs.push(...pdfArgs(process.argv.slice(1)));

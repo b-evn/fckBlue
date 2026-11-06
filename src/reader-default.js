@@ -1,4 +1,5 @@
-// "Make fckBlue my PDF reader": only ever on an explicit click, never by itself.
+// "Make fckBlue my PDF reader", from the Reading tab: only ever on an explicit
+// click, never by itself.
 //
 // macOS lets an app ask LaunchServices for the role, and may ask you to confirm;
 // the answer is read back, since the call can quietly not take. Windows forbids
@@ -74,25 +75,28 @@ function makeDefaultMac() {
   return isDefault();
 }
 
-function menuItem(notify) {
-  if (MAC) {
-    const already = app.isPackaged && isDefault();
-    return {
-      label: already ? 'fckBlue is your PDF reader' : 'Make fckBlue my PDF reader',
-      enabled: app.isPackaged && !already,
-      click: () => notify(makeDefaultMac()
-        ? 'fckBlue now opens your PDFs'
-        : 'macOS did not take it: Finder › Get Info › Open with › Change All'),
-    };
-  }
-  return {
-    label: 'Make fckBlue my PDF reader…',
-    enabled: app.isPackaged,
-    click: () => {
-      cp.spawn('cmd.exe', ['/c', 'start', '', 'ms-settings:defaultapps?registeredAppUser=fckBlue'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-      notify('In Settings: choose defaults by file type › .pdf › fckBlue');
-    },
-  };
+// For the window's Reading tab: whether the button can do anything here (only
+// the installed app can be a handler), and whether it already has. The window
+// asks on every state change, so the answer is kept for a little while; a change
+// made in Finder shows up within that.
+let known = null;
+function status() {
+  const available = app.isPackaged;
+  if (!known || Date.now() - known.at > 30000) known = { at: Date.now(), done: available && isDefault() };
+  return { available, done: known.done, mac: MAC };
 }
 
-module.exports = { isDefault, menuItem };
+// What happened, in words for the window to say.
+function make() {
+  known = null;
+  if (!app.isPackaged) return 'Only the installed app can open your PDFs';
+  if (MAC) {
+    return makeDefaultMac()
+      ? 'fckBlue now opens your PDFs'
+      : 'macOS did not take it: Finder › Get Info › Open with › Change All';
+  }
+  cp.spawn('cmd.exe', ['/c', 'start', '', 'ms-settings:defaultapps?registeredAppUser=fckBlue'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  return 'In Settings: choose defaults by file type › .pdf › fckBlue';
+}
+
+module.exports = { isDefault, status, make };

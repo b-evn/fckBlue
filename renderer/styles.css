@@ -161,7 +161,7 @@ body[data-mood="mono"] .glyph-mood[data-for="mono"] { display: block; }
   position: relative;
   flex: none;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 0 16px;
   padding: 3px;
   border: 1px solid var(--line);
@@ -172,7 +172,7 @@ body[data-mood="mono"] .glyph-mood[data-for="mono"] { display: block; }
 .nav-indicator {
   position: absolute;
   top: 3px; bottom: 3px; left: 3px;
-  width: calc((100% - 6px) / 3);
+  width: calc((100% - 6px) / 4);
   border-radius: var(--radius-sm);
   background: var(--raised-strong);
   box-shadow: inset 0 1px 0 var(--sheen), 0 1px 2px var(--shadow);
@@ -789,6 +789,83 @@ body[data-drop] .pip-body { animation: none; transform: translateY(-8px) scale(1
 }
 
 .footnote { color: var(--faint); font-size: 11px; }
+
+/* reading ----------------------------------------------------------------- */
+
+/* The ink the reader writes in at night: the one bright thing on this tab. */
+.reading { gap: 14px; --ink: #EC7458; --ink-glow: rgba(236, 116, 88, 0.4); }
+.reading[data-ink="red"] { --ink: #DE5242; --ink-glow: rgba(222, 82, 66, 0.4); }
+.reading[data-ink="amber"] { --ink: #E8A868; --ink-glow: rgba(232, 168, 104, 0.35); }
+.reading[data-ink="sepia"] { --ink: #DACEBE; --ink-glow: rgba(218, 206, 190, 0.3); }
+:root[data-theme="light"] .reading[data-ink="ember"] { --ink: #C9533A; --ink-glow: rgba(201, 83, 58, 0.25); }
+:root[data-theme="light"] .reading[data-ink="red"] { --ink: #C53A2C; --ink-glow: rgba(197, 58, 44, 0.25); }
+:root[data-theme="light"] .reading[data-ink="amber"] { --ink: #B97A35; --ink-glow: rgba(185, 122, 53, 0.25); }
+:root[data-theme="light"] .reading[data-ink="sepia"] { --ink: #8C7A62; --ink-glow: rgba(140, 122, 98, 0.25); }
+
+.kind { color: var(--faint); }
+
+/* Where you left off, in one click. */
+.continue {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 14px 12px 14px 14px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--raised-strong); box-shadow: inset 0 1px 0 var(--sheen), 0 1px 2px var(--shadow);
+  text-align: left; cursor: pointer;
+}
+.continue[hidden] { display: none; }
+.continue .kind { --icon: 18; color: var(--ink); align-self: flex-start; margin-top: 1px; }
+.continue-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.continue-title { font-family: var(--font-display); font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+.continue-title, .continue-text .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.progress { display: block; height: 2px; margin-top: 8px; border-radius: 2px; background: var(--line-strong); overflow: hidden; }
+.progress span { display: block; height: 100%; background: var(--ink); box-shadow: 0 0 8px var(--ink-glow); transition: width 400ms var(--ease); }
+.continue-go {
+  flex: none; display: grid; place-items: center; height: 28px; padding: 0 12px;
+  border-radius: var(--radius-sm); background: var(--text); color: var(--window);
+  font-size: 12px; font-weight: 600; transition: opacity 120ms ease;
+}
+.continue:hover .continue-go { opacity: 0.88; }
+
+/* The rest, newest first. A row opens its document; its × forgets it. */
+.shelf[hidden] { display: none; }
+.list-row.shelf-row { position: relative; min-height: 0; padding: 0; gap: 0; cursor: default; }
+.shelf-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; align-self: stretch;
+  padding: 7px 4px 7px 12px; border: 0; background: transparent; text-align: left; cursor: pointer;
+}
+.shelf-open .list-text { flex: 1; min-width: 0; }
+.shelf-open .list-text > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shelf-row:hover { background: var(--raised-strong); }
+.shelf-row:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+.shelf-row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.shelf-row:only-child { border-radius: var(--radius); }
+.pct { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.forget {
+  flex: none; width: 22px; height: 22px; margin-right: 8px; display: grid; place-items: center;
+  border: 0; border-radius: 6px; background: transparent; color: var(--faint);
+  opacity: 0; cursor: pointer; transition: opacity 120ms ease, color 120ms ease;
+}
+.forget .icon { --icon: 12; }
+.forget:hover { color: var(--text); }
+.shelf-row:hover .forget, .forget:focus-visible { opacity: 1; }
+.shelf-row[data-finished] .list-text > span:first-child, .shelf-row[data-finished] .pct { color: var(--faint); }
+
+.inks { display: flex; gap: 6px; }
+.inks button { width: 16px; height: 16px; border-radius: 50%; border: 0; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }
+.inks [aria-checked="true"] { outline: 1.5px solid var(--text); outline-offset: 2px; }
+.inks [data-ink="ember"] { background: #EC7458; }
+.inks [data-ink="red"] { background: #DE5242; }
+.inks [data-ink="amber"] { background: #E8A868; }
+.inks [data-ink="sepia"] { background: #DACEBE; }
+
+#reader-default-row { cursor: default; }
+#reader-default { flex: none; white-space: nowrap; }
+.footnote .link { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.footnote .link:hover { color: var(--text); }
+.footnote .link[hidden] { display: none; }
+.button-quiet[hidden] { display: none; }
+.button-quiet:disabled { opacity: 0.5; cursor: default; }
+.button-quiet:disabled:hover { background: transparent; border-color: var(--line-strong); }
 
 /* settings ----------------------------------------------------------------- */
 

@@ -34,7 +34,7 @@ const CHIPS = {
   mono: ['g1', 'g2', 'g3'],
 };
 
-const PANELS = ['colour', 'schedule', 'brightness'];
+const PANELS = ['colour', 'schedule', 'brightness', 'reading'];
 const MAX_CONTRAST = 24; // matches src/screen/matrix.js
 
 const $ = (id) => document.getElementById(id);
@@ -83,6 +83,22 @@ const el = {
   toastText: $('toast-text'),
   toastUndo: $('toast-undo'),
   tooltip: $('tooltip'),
+  reading: document.querySelector('.panel.reading'),
+  continue: $('continue'),
+  continueKind: $('continue-kind'),
+  continueTitle: $('continue-title'),
+  continueSub: $('continue-sub'),
+  continueProgress: $('continue-progress'),
+  latelyTitle: $('lately-title'),
+  shelf: $('shelf'),
+  shelfEmpty: $('shelf-empty'),
+  readOpen: $('read-open'),
+  inks: $('inks'),
+  readerDefault: $('reader-default'),
+  readerDefaultText: $('reader-default-text'),
+  readerDefaultSub: $('reader-default-sub'),
+  readingFoot: $('reading-foot'),
+  forgetAll: $('forget-all'),
 };
 
 let state = null;
@@ -423,6 +439,123 @@ function renderBrightness() {
   }
 }
 
+// --- reading ----------------------------------------------------------------
+
+const KIND_ICON = { pdf: '#i-page', epub: '#i-book', link: '#i-fetched' };
+const iconFor = (item) => KIND_ICON[item.from === 'link' ? 'link' : item.kind] || KIND_ICON.pdf;
+
+// When you last read it, the way you would say it.
+function whenRead(at) {
+  const then = new Date(at);
+  const now = new Date();
+  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(now) - day(then)) / 86400000);
+  const evening = then.getHours() >= 18 || then.getHours() < 4;
+  if (days <= 0) return evening ? 'tonight' : 'today';
+  if (days === 1) return evening ? 'last night' : 'yesterday';
+  if (days < 7) return then.toLocaleDateString('en-GB', { weekday: 'long' });
+  if (days < 14) return 'last week';
+  if (then.getFullYear() === now.getFullYear()) return `in ${then.toLocaleDateString('en-GB', { month: 'long' })}`;
+  return `in ${then.getFullYear()}`;
+}
+
+// Where in it: a book by its chapter's name, a PDF by its page.
+function whereIn(item) {
+  if (item.finished || !item.page) return '';
+  if (item.unit === 'ch.' && item.section) return item.section;
+  const of = item.pages ? ` of ${item.pages}` : '';
+  return item.unit === 'ch.' ? `ch. ${item.page}${of}` : `p. ${item.page}${of}`;
+}
+
+const byline = (item) => item.author || item.host;
+
+function shelfRow(item) {
+  const row = document.createElement('div');
+  row.className = 'list-row shelf-row';
+  row.toggleAttribute('data-finished', item.finished);
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'shelf-open';
+  open.addEventListener('click', () => api.reading.open(item.key));
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('class', 'icon kind');
+  icon.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', iconFor(item));
+  icon.append(use);
+  const text = document.createElement('span');
+  text.className = 'list-text';
+  const title = document.createElement('span');
+  title.textContent = item.title;
+  const sub = document.createElement('span');
+  sub.className = 'sub';
+  sub.textContent = [byline(item), whereIn(item), whenRead(item.at)].filter(Boolean).join(' · ');
+  text.append(title, sub);
+  const pct = document.createElement('span');
+  pct.className = 'pct';
+  pct.textContent = item.finished ? 'Finished' : item.part !== null ? `${Math.round(item.part * 100)}%` : '';
+  open.append(icon, text, pct);
+  const forget = document.createElement('button');
+  forget.type = 'button';
+  forget.className = 'forget';
+  forget.dataset.tip = 'Forget';
+  forget.setAttribute('aria-label', `Forget ${item.title}`);
+  forget.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>';
+  forget.addEventListener('click', async () => {
+    const gone = await api.reading.forget(item.key);
+    if (gone.length) showToast(`Forgot ${item.title}`, () => api.reading.restore(gone));
+  });
+  row.append(open, forget);
+  return row;
+}
+
+let shelfSignature = null;
+
+function renderReading() {
+  const { shelf, ink, default: reader } = state.reading;
+  el.reading.dataset.ink = ink;
+  for (const button of el.inks.querySelectorAll('button')) {
+    button.setAttribute('aria-checked', String(button.dataset.ink === ink));
+  }
+
+  // The latest one not yet finished is the one to go back to.
+  const next = shelf.find((item) => !item.finished);
+  el.continue.hidden = !next;
+  if (next) {
+    el.continue.dataset.key = next.key;
+    // The card says what it is; where it opens from is in the line under it.
+    el.continueKind.setAttribute('href', KIND_ICON[next.kind] || KIND_ICON.pdf);
+    el.continueTitle.textContent = next.title;
+    el.continueSub.textContent = [byline(next), whereIn(next)].filter(Boolean).join(' · ') || whenRead(next.at);
+    el.continueProgress.style.width = `${Math.round((next.part || 0) * 100)}%`;
+    el.continue.setAttribute('aria-label', `Continue ${next.title}`);
+  }
+
+  // Rebuilt only when something in it changed, so a hovered row stays put.
+  const rest = shelf.filter((item) => item !== next);
+  const signature = JSON.stringify(rest) + new Date().toDateString();
+  if (signature !== shelfSignature) {
+    shelfSignature = signature;
+    el.shelf.replaceChildren(...rest.map(shelfRow));
+  }
+  el.shelf.hidden = !rest.length;
+  el.latelyTitle.textContent = next ? 'Lately' : 'Reading';
+  el.shelfEmpty.hidden = shelf.length > 0;
+
+  el.readerDefault.hidden = reader.done;
+  el.readerDefault.disabled = !reader.available;
+  el.readerDefaultText.textContent = reader.done ? 'fckBlue is your PDF reader' : 'Make fckBlue my PDF reader';
+  el.readerDefaultSub.textContent = !reader.available
+    ? 'Only the installed app can'
+    : reader.done
+      ? 'PDFs you open anywhere come here'
+      : reader.mac ? 'PDFs from Finder open here' : 'Pick it in Windows Settings';
+  // The empty shelf says how to fill it already.
+  const kept = `Kept on this ${MAC ? 'Mac' : 'PC'} only.`;
+  el.readingFoot.textContent = shelf.length ? `Drop a PDF, a book or a link anywhere here. ${kept}` : kept;
+  el.forgetAll.hidden = !shelf.length;
+}
+
 // --- settings ---------------------------------------------------------------
 
 function renderSettings() {
@@ -570,6 +703,7 @@ function render(next) {
   renderColour();
   renderSchedule();
   renderBrightness();
+  renderReading();
   renderSettings();
   renderStatus();
   // First paint lands on the right mood; from here on, changes crossfade.
@@ -758,6 +892,20 @@ document.addEventListener('drop', (event) => {
 
 $('minimize').addEventListener('click', () => api.minimize());
 $('close').addEventListener('click', () => api.hide());
+
+el.continue.addEventListener('click', () => api.reading.open(el.continue.dataset.key));
+el.readOpen.addEventListener('click', () => api.reading.choose());
+el.inks.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-ink]');
+  if (button) api.reading.setInk(button.dataset.ink);
+});
+el.readerDefault.addEventListener('click', async () => showToast(await api.reading.makeDefault()));
+el.forgetAll.addEventListener('click', async () => {
+  const gone = await api.reading.forgetAll();
+  if (gone.length) showToast(`Forgot ${gone.length === 1 ? 'one document' : `${gone.length} documents`}`, () => api.reading.restore(gone));
+  else showToast('Nothing to forget');
+});
+api.onPanel(selectPanel);
 
 selectPanel(activePanel);
 api.onState(render);

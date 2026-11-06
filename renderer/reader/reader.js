@@ -183,7 +183,7 @@ el.container.addEventListener('scroll', () => {
     if (document.activeElement !== el.page) el.page.value = String(book.current());
     markContents();
     clearTimeout(placeTimer);
-    placeTimer = setTimeout(() => api.savePlace({ place: book.place(), page: book.current(), part: through(), unit: 'ch.' }), 600);
+    placeTimer = setTimeout(() => api.savePlace({ place: book.place(), page: book.current(), part: through(), unit: 'ch.', section: sectionNow() }), 600);
   }
 }, { passive: true });
 
@@ -229,7 +229,7 @@ async function openEpub(incoming) {
   }
   el.count.textContent = `of ${book.chapters}`;
   el.page.setAttribute('aria-label', 'Chapter');
-  const memo = await api.identify({ id: `epub:${book.id}`, title: book.title || el.title.textContent, pages: book.chapters });
+  const memo = await api.identify({ id: `epub:${book.id}`, title: book.title || el.title.textContent, author: book.author, pages: book.chapters });
   images = memo.images || {};
   place = memo.place;
   book.rejudge();
@@ -292,7 +292,8 @@ api.onDocument(async (incoming) => {
   // What was remembered about this document, found by its own fingerprint. A
   // PDF without an ID of its own is fingerprinted from its first kilobyte, which
   // two files from one tool can share, so the page count is part of the key.
-  const memo = await api.identify({ id: `${doc.fingerprints[0]}:${doc.numPages}`, title: named ? title : el.title.textContent, pages: doc.numPages });
+  const author = info && info.info && typeof info.info.Author === 'string' ? info.info.Author.trim() : '';
+  const memo = await api.identify({ id: `${doc.fingerprints[0]}:${doc.numPages}`, title: named ? title : el.title.textContent, author, pages: doc.numPages });
   place = memo.place;
   images = memo.images || {};
   const first = await doc.getPage(1);
@@ -388,14 +389,23 @@ function setContents(items) {
 }
 
 // The entry you are in: the last one that starts at or before where you are.
+function currentIndex() {
+  if (book) return book.currentEntry();
+  let current = -1;
+  const now = whereNow();
+  contents.forEach((item, i) => { if (item.where !== null && item.where <= now) current = i; });
+  return current;
+}
+
+// Its name, tidied, for the shelf: "Chapter XII".
+function sectionNow() {
+  const i = contents.length ? currentIndex() : -1;
+  return i >= 0 ? tidyTitle(contents[i].title).title : '';
+}
+
 function markContents() {
   if (!contents.length) return;
-  let current = -1;
-  if (book) current = book.currentEntry();
-  else {
-    const now = whereNow();
-    contents.forEach((item, i) => { if (item.where !== null && item.where <= now) current = i; });
-  }
+  const current = currentIndex();
   for (const button of el.contentsList.querySelectorAll('button')) {
     const on = Number(button.dataset.index) === current;
     button.setAttribute('aria-current', String(on));

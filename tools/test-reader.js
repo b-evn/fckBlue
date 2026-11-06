@@ -239,9 +239,51 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 100 && !(await js('!!window.__readerReady').catch(() => false)); i++) await sleep(100);
     await sleep(800);
     check(await js(`document.getElementById('page').value`) === '3', 'book: opens where you left it');
-    const recent = reader.recents(1)[0];
+    const recent = reader.shelf(1)[0];
     check(recent && recent.title === 'Night Walks' && recent.unit === 'ch.' && recent.page === 3, `book: in the recent list by chapter (${JSON.stringify(recent && { title: recent.title, unit: recent.unit, page: recent.page })})`);
+    const shelved = reader.shelf().find((f) => f.title === 'Night Walks');
+    check(shelved && shelved.author === 'A. Writer' && shelved.kind === 'epub' && shelved.section === 'Chapter III' && shelved.from === 'file',
+      `book: on the shelf with its author and chapter (${JSON.stringify(shelved && { author: shelved.author, kind: shelved.kind, section: shelved.section, from: shelved.from })})`);
     win.destroy();
+  }
+
+  // A document read from a link stays on the shelf by its link, opens again
+  // from it, and can be forgotten and put back.
+  {
+    const http = require('http');
+    const bytes = pdf([PAGES.text, PAGES.scan]);
+    let served = 0;
+    const server = http.createServer((_req, res) => {
+      served++;
+      res.writeHead(200, { 'content-type': 'application/pdf' });
+      res.end(bytes);
+    }).listen(0, '127.0.0.1');
+    await new Promise((r) => server.once('listening', r));
+    const link = `http://127.0.0.1:${server.address().port}/paper.pdf`;
+    const ready = async (win) => {
+      for (let i = 0; i < 100 && !(await win.webContents.executeJavaScript('!!window.__readerReady').catch(() => false)); i++) await sleep(100);
+      await sleep(400);
+    };
+    let win = await reader.openLink(link, { hidden: true });
+    await ready(win);
+    const entry = reader.shelf().find((f) => f.from === 'link');
+    check(entry && entry.title === 'paper' && entry.host === '127.0.0.1' && entry.kind === 'pdf', `link: on the shelf by its link (${JSON.stringify(entry && { title: entry.title, host: entry.host, kind: entry.kind })})`);
+    win.destroy();
+    win = await reader.openRemembered(entry && entry.key);
+    if (win) await ready(win);
+    check(win && served === 2, `link: opens again from its link (${served} fetches)`);
+    if (win) win.destroy();
+    server.close();
+
+    const before = reader.shelf().length;
+    const gone = reader.forget(entry.key);
+    check(gone.length === 1 && !reader.shelf().some((f) => f.key === entry.key), 'forget: one document leaves the shelf');
+    reader.restore(gone);
+    check(reader.shelf().some((f) => f.key === entry.key) && reader.shelf().length === before, 'forget: and comes back on undo');
+    const all = reader.forget();
+    check(all.length >= before && reader.shelf().length === 0, `forget: everything goes at once (${all.length})`);
+    reader.restore(all);
+    check(reader.shelf().length === before, 'forget: and all of it comes back on undo');
   }
 
   fs.rmSync(sandbox, { recursive: true, force: true });

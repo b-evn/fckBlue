@@ -16,4 +16,15 @@ contextBridge.exposeInMainWorld('fckBlue', {
   // A PDF or a link dropped on the window, Pip included, opens in the reader.
   readDropped: (file) => ipcRenderer.send('reader:open-path', webUtils.getPathForFile(file)),
   readLink: (url) => ipcRenderer.send('reader:open-path', url),
+  onPanel: (handler) => ipcRenderer.on('panel:show', (_e, name) => handler(name)),
+  reading: {
+    open: (key) => ipcRenderer.send('reading:open', key),
+    choose: () => ipcRenderer.send('reading:choose'),
+    // Forgetting answers with what it forgot, so it can be put back.
+    forget: (key) => ipcRenderer.invoke('reading:forget', key),
+    forgetAll: () => ipcRenderer.invoke('reading:forget'),
+    restore: (entries) => ipcRenderer.send('reading:restore', entries),
+    setInk: (ink) => ipcRenderer.send('reading:ink', ink),
+    makeDefault: () => ipcRenderer.invoke('reading:default'),
+  },
 });

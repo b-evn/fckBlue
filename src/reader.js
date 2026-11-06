@@ -105,8 +105,9 @@ function saveMemory() {
 
 // A document is remembered by what it is, not where it lies: a PDF by its own
 // fingerprint, a book by its identifier. So a renamed, moved or downloaded-again
-// file keeps its place. Each entry also keeps where it was last found, its
-// title and how far you got, for the recent list.
+// file keeps its place. Each entry also keeps where it was last found (a file,
+// or the link it was fetched from), its title, author and kind, and how far you
+// got, for the shelf.
 function remembered(key) {
   return memory.files.find((f) => f.key === key) || { key, place: null, images: {} };
 }
@@ -124,7 +125,9 @@ function keyFor(file, stat) {
   return crypto.createHash('sha1').update(`${file}|${stat.size}|${stat.mtimeMs}`).digest('hex').slice(0, 16);
 }
 
-function identify(entry, { id, title, pages }) {
+const clip = (text, max) => (typeof text === 'string' ? text.trim().slice(0, max) : '');
+
+function identify(entry, { id, title, author, pages }) {
   const key = `doc:${String(id).slice(0, 96)}`;
   const known = memory.files.find((f) => f.key === key);
   const old = !known && memory.files.find((f) => f.key === entry.pathKey);
@@ -132,16 +135,21 @@ function identify(entry, { id, title, pages }) {
   entry.key = key;
   remember(key, {
     ...(old ? { place: old.place, images: old.images } : {}),
-    title: typeof title === 'string' ? title.slice(0, 200) : '',
+    title: clip(title, 200),
+    author: clip(author, 120),
+    kind: entry.kind,
     pages: Number.isInteger(pages) ? pages : null,
-    // A fetched copy lives in temp and is gone at quit: nothing to list later.
-    path: entry.fetched ? null : entry.file,
+    // A fetched copy lives in temp and is gone at quit, so what is kept is the
+    // link, fetched again when you come back to it. A copy you have on disk too
+    // stays where it was.
+    path: entry.fetched ? (known && known.path) || null : entry.file,
+    ...(entry.source ? { source: entry.source } : {}),
     at: Date.now(),
   });
   return remembered(key);
 }
 
-// --- recent reading ---------------------------------------------------------------
+// --- the shelf -------------------------------------------------------------------
 
 let onRecents = () => {};
 let recentsTimer = null;
@@ -150,13 +158,82 @@ function recentsChanged() {
   recentsTimer = setTimeout(() => onRecents(), 300);
 }
 
-// The last documents you read that are still where they were, newest first.
-function recents(count = 3) {
+// Past this, a document counts as read.
+const FINISHED = 0.98;
+
+const hostOf = (link) => {
+  try {
+    return new URL(link).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+};
+
+// What you have read that can still be opened, a file where it was or a link,
+// newest first.
+function shelf(count = 40) {
   return memory.files
-    .filter((f) => f.path && f.at && fs.existsSync(f.path))
+    .filter((f) => f.at && ((f.path && fs.existsSync(f.path)) || f.source))
     .sort((a, b) => b.at - a.at)
     .slice(0, count)
-    .map((f) => ({ path: f.path, title: f.title || path.basename(f.path), page: f.page || null, part: f.part ?? null, unit: f.unit || 'p.' }));
+    .map((f) => ({
+      key: f.key,
+      title: f.title || (f.path ? path.basename(f.path).replace(/\.(pdf|epub)$/i, '') : hostOf(f.source)),
+      author: f.author || '',
+      kind: f.kind || (f.unit === 'ch.' ? 'epub' : 'pdf'),
+      from: f.path && fs.existsSync(f.path) ? 'file' : 'link',
+      host: f.source ? hostOf(f.source) : '',
+      path: f.path || null,
+      page: f.page || null,
+      pages: f.pages || null,
+      section: f.section || '',
+      part: f.part ?? null,
+      unit: f.unit || 'p.',
+      at: f.at,
+      finished: (f.part ?? 0) >= FINISHED,
+    }));
+}
+
+// The tray's few: the ones not finished come first.
+function recents(count = 3) {
+  const all = shelf();
+  return [...all.filter((f) => !f.finished), ...all.filter((f) => f.finished)].slice(0, count);
+}
+
+// Back to a remembered document: its file if it is still there, else its link.
+function openRemembered(key) {
+  const f = memory.files.find((x) => x.key === key);
+  if (!f) return null;
+  if (f.path && fs.existsSync(f.path)) return open(f.path);
+  if (f.source) return openLink(f.source);
+  return null;
+}
+
+// Forgetting drops the place and image choices too. What was forgotten comes
+// back, so the window can offer to undo it.
+function forget(key) {
+  const gone = memory.files.filter((f) => key === undefined || f.key === key);
+  memory.files = memory.files.filter((f) => !gone.includes(f));
+  saveMemory();
+  recentsChanged();
+  return gone;
+}
+
+function restore(entries) {
+  if (!Array.isArray(entries)) return;
+  const keys = new Set(memory.files.map((f) => f.key));
+  const back = entries.filter((f) => f && typeof f.key === 'string' && !keys.has(f.key));
+  memory.files = [...memory.files, ...back].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, MAX_REMEMBERED);
+  saveMemory();
+  recentsChanged();
+}
+
+function setInk(ink) {
+  if (!INKS.includes(ink) || ink === memory.ink) return;
+  memory.ink = ink;
+  saveMemory();
+  sendAll('reader:ink', ink);
+  recentsChanged();
 }
 
 // --- fetched links ------------------------------------------------------------
@@ -277,7 +354,7 @@ function placeWindow() {
 }
 
 // hidden is for the tests: a window that renders but never shows.
-async function open(file, { fetched = false, hidden = false } = {}) {
+async function open(file, { fetched = false, source = null, hidden = false } = {}) {
   let doc;
   try {
     doc = await readDoc(file);
@@ -317,7 +394,7 @@ async function open(file, { fetched = false, hidden = false } = {}) {
   if (!MAC) win.removeMenu();
   const id = win.webContents.id;
   const book = doc.kind === 'epub' ? unpackBook(doc.bytes) : null;
-  windows.set(id, { win, file, pathKey, key: null, fetched });
+  windows.set(id, { win, file, pathKey, key: null, fetched, source, kind: doc.kind });
   if (!fetched) app.addRecentDocument(file);
   // fckBlue lives in the menu bar, but a document is something you switch to:
   // while a reader is open, fckBlue has a Dock icon and a place in ⌘-Tab.
@@ -355,7 +432,7 @@ async function open(file, { fetched = false, hidden = false } = {}) {
 
 async function openLink(link, { hidden = false } = {}) {
   try {
-    return open(await fetchPdf(link), { fetched: true, hidden });
+    return open(await fetchPdf(link), { fetched: true, source: link, hidden });
   } catch (err) {
     dialog.showErrorBox('fckBlue cannot open this link', err.message);
     return null;
@@ -438,7 +515,7 @@ function registerIpc() {
   });
 
   // Where you are, and how far through as a fraction, for Pip and the recent list.
-  ipcMain.on('reader:place', (event, { place, page, part, unit } = {}) => {
+  ipcMain.on('reader:place', (event, { place, page, part, unit, section } = {}) => {
     const entry = entryFor(event);
     if (!entry || !entry.key || typeof place !== 'string' || place.length > 200) return;
     remember(entry.key, {
@@ -446,6 +523,7 @@ function registerIpc() {
       page: Number.isInteger(page) ? page : null,
       part: typeof part === 'number' ? Math.min(1, Math.max(0, part)) : null,
       unit: unit === 'ch.' ? 'ch.' : 'p.',
+      section: clip(section, 120),
       at: Date.now(),
     });
   });
@@ -461,12 +539,7 @@ function registerIpc() {
   });
 
   // The ink is one choice for every reader, kept across files and launches.
-  ipcMain.on('reader:ink', (_event, ink) => {
-    if (!INKS.includes(ink) || ink === memory.ink) return;
-    memory.ink = ink;
-    saveMemory();
-    sendAll('reader:ink', ink);
-  });
+  ipcMain.on('reader:ink', (_event, ink) => setInk(ink));
 
   ipcMain.handle('reader:open-in', async (event) => {
     const entry = entryFor(event);
@@ -486,8 +559,6 @@ function registerIpc() {
         if (result && result.saved) event.sender.send('reader:notice', 'Saved to Downloads');
       } },
       { label: MAC ? 'Show in Finder' : 'Show in folder', enabled: !entry.fetched, click: () => shell.showItemInFolder(entry.file) },
-      { type: 'separator' },
-      defaults.menuItem((text) => event.sender.send('reader:notice', text)),
     ]);
     menu.popup({ window: entry.win });
   });
@@ -503,7 +574,11 @@ function init(hooks) {
 }
 
 module.exports = {
-  registerScheme, init, open, openLink, openAny, chooseAndOpen, sweepTemp, recents,
+  registerScheme, init, open, openLink, openAny, chooseAndOpen, sweepTemp, recents, shelf, openRemembered, forget, restore,
+  setInk, ink: () => memory.ink, INKS,
+  // Whether fckBlue opens PDFs, for the window's Reading tab.
+  readerDefault: () => defaults.status(),
+  makeReaderDefault: () => defaults.make(),
   // Main tells every reader when Night changes.
   setNight: (night) => sendAll('reader:night', night),
 };
