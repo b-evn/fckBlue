@@ -20,7 +20,6 @@ const CHIPS = {
 };
 
 const PANELS = ['colour', 'schedule', 'brightness'];
-const DAY = 24 * 60;
 const MAX_CONTRAST = 24; // matches src/screen/matrix.js
 
 const $ = (id) => document.getElementById(id);
@@ -42,14 +41,9 @@ const el = {
   peekLabel: $('peek-label'),
   peekValue: $('peek-value'),
   peekRibbon: $('peek-ribbon'),
+  peekStrip: $('peek-strip'),
   scheduleEnabled: $('schedule-enabled'),
   scheduleSub: $('schedule-sub'),
-  ribbon: $('ribbon'),
-  ribbonTrack: $('ribbon-track'),
-  ribbonNow: $('ribbon-now'),
-  rules: $('rules'),
-  rulesEmpty: $('rules-empty'),
-  addRule: $('add-rule'),
   desk: $('desk'),
   displays: $('displays'),
   displaysEmpty: $('displays-empty'),
@@ -71,10 +65,7 @@ const el = {
 
 let state = null;
 let draggingIntensity = false;
-let draggingRule = null;
 let draggingBrightness = null;
-let rulesStructure = null;
-let arrivingRule = null;
 let displaysSignature = null;
 let activePanel = 'colour';
 let lastTab = 'colour';
@@ -106,100 +97,30 @@ function modeLabel(id) {
   return mode ? mode.label : id;
 }
 
-function ruleIntensity(rule) {
-  return typeof rule.intensity === 'number' ? rule.intensity : 1;
-}
-
-function svg(markup) {
-  const template = document.createElement('template');
-  template.innerHTML = markup.trim();
-  return template.content.firstChild;
-}
-
-const ICON_X = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
-const ICON_WARN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z"/><path d="M8 7v2.5M8 11.6v.1"/></svg>';
-
 // --- the clock --------------------------------------------------------------
-// The same resolution the scheduler uses (src/scheduler.js): ranges on a 24h
-// dial, the earliest-starting range that contains a minute owns it, and an end
-// before the start wraps past midnight.
+// The curve itself lives in curve.js; these read it for the status lines.
 
-function minutesOf(time) {
-  const [h, m] = time.split(':').map(Number);
-  return h * 60 + m;
+function schedulePoints() {
+  return state.config.schedule.points.map(Curve.fromConfig);
 }
 
-function formatMinutes(minutes) {
-  const m = ((minutes % DAY) + DAY) % DAY;
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+// What the schedule says right now, and which point comes next. A lone point
+// owns the whole day, so nothing ever comes next.
+function scheduleNow() {
+  const points = schedulePoints();
+  return { ...Curve.sample(points, Curve.nowMinute()), single: points.length < 2 };
 }
 
-function contains(rule, minute) {
-  const start = minutesOf(rule.start);
-  const end = minutesOf(rule.end);
-  if (start < end) return minute >= start && minute < end;
-  return minute >= start || minute < end;
-}
-
-function sortedRules(rules) {
-  return [...rules].sort((a, b) => minutesOf(a.start) - minutesOf(b.start));
-}
-
-// Who owns every minute of the day. Cheap enough to rebuild on each render, and
-// it answers the ribbon, the status line and the shadowed-rule check at once.
-function dayMap(rules) {
-  const sorted = sortedRules(rules);
-  const map = new Array(DAY);
-  for (let minute = 0; minute < DAY; minute++) {
-    map[minute] = sorted.find((rule) => contains(rule, minute)) || null;
+function describeNow() {
+  if (!state.config.schedule.enabled) return { kind: 'manual', text: 'Set by hand' };
+  const { next, single, gliding } = scheduleNow();
+  if (state.scheduleDriving) {
+    if (single) return { kind: 'scheduled', text: 'On schedule all day' };
+    return { kind: 'scheduled', text: `${gliding ? 'Gliding' : 'On schedule'} until ${Curve.clock(next.t)}` };
   }
-  return map;
-}
-
-function nowMinute() {
-  const now = new Date();
-  return now.getHours() * 60 + now.getMinutes();
-}
-
-// The first minute after `from` whose owner differs from the current one.
-function nextChange(map, from) {
-  const current = map[from];
-  for (let step = 1; step <= DAY; step++) {
-    const minute = (from + step) % DAY;
-    if (map[minute] !== current) return { minute, rule: map[minute] };
-  }
-  return null;
-}
-
-// When the schedule next takes the screen back: the scheduler only fires when a
-// different range starts, so a gap hands nothing over.
-function nextTakeover(map, from) {
-  const current = map[from];
-  for (let step = 1; step <= DAY; step++) {
-    const minute = (from + step) % DAY;
-    if (map[minute] && map[minute] !== current) return { minute, rule: map[minute] };
-  }
-  return null;
-}
-
-function followsRule(rule) {
-  const { mode, intensity } = state.config;
-  if (!rule || rule.mode !== mode) return false;
-  return mode === 'normal' || Math.abs(ruleIntensity(rule) - intensity) < 0.006;
-}
-
-function describeNow(map) {
-  const { schedule } = state.config;
-  if (!schedule.enabled || !schedule.rules.length) return { kind: 'manual', text: 'Set by hand' };
-  const now = nowMinute();
-  const rule = map[now];
-  if (followsRule(rule)) {
-    const change = nextChange(map, now);
-    return { kind: 'scheduled', text: change ? `On schedule until ${formatMinutes(change.minute)}` : 'On schedule all day' };
-  }
-  const takeover = nextTakeover(map, now);
-  if (!takeover) return { kind: 'manual', text: 'Set by hand' };
-  return { kind: 'override', text: `Set by hand · ${modeLabel(takeover.rule.mode)} at ${formatMinutes(takeover.minute)}` };
+  // The schedule takes the screen back at its next point.
+  if (single) return { kind: 'manual', text: 'Set by hand' };
+  return { kind: 'override', text: `Set by hand · ${modeLabel(next.mode)} at ${Curve.clock(next.t)}` };
 }
 
 // --- colour -----------------------------------------------------------------
@@ -242,7 +163,7 @@ function intensityNote(mode, t) {
   return mode === 'noblue' ? `Blue gain ${gain}` : `Green + blue gain ${gain}`;
 }
 
-function renderColour(map) {
+function renderColour() {
   const { mode, intensity } = state.config;
   if (el.modes.childElementCount !== state.modes.length) buildModes();
   for (const button of el.modes.children) {
@@ -267,11 +188,11 @@ function renderColour(map) {
   el.intensityNote.textContent = intensityNote(mode, t);
   el.intensity.disabled = mode === 'normal';
 
-  const status = describeNow(map);
+  const status = describeNow();
   el.modeStatus.dataset.kind = status.kind;
   el.modeStatusText.textContent = status.text;
 
-  renderPeek(map);
+  renderPeek();
 }
 
 function nextModeId() {
@@ -281,310 +202,51 @@ function nextModeId() {
 
 // --- schedule ---------------------------------------------------------------
 
-function renderRibbon(map) {
-  el.ribbonTrack.replaceChildren(...buildSegments(map));
-  el.ribbonNow.style.left = `${(nowMinute() / DAY) * 100}%`;
-  el.ribbon.toggleAttribute('data-off', !state.config.schedule.enabled);
-}
-
-// One coloured span per stretch of the day a single range owns.
-function buildSegments(map) {
-  const segments = [];
-  let start = 0;
-  for (let minute = 1; minute <= DAY; minute++) {
-    if (minute === DAY || map[minute] !== map[start]) {
-      const rule = map[start];
-      if (rule) {
-        const segment = document.createElement('span');
-        segment.className = 'segment';
-        segment.dataset.mode = rule.mode;
-        segment.style.left = `calc(${(start / DAY) * 100}% + 1px)`;
-        segment.style.width = `calc(${((minute - start) / DAY) * 100}% - 2px)`;
-        segment.style.setProperty('--strength', String(0.4 + 0.6 * ruleIntensity(rule)));
-        segments.push(segment);
-      }
-      start = minute;
-    }
-  }
-  return segments;
-}
+let curve = null;
 
 // The Colour tab's line to the schedule: what happens next, and the day at a
 // glance. Tapping it goes to the Schedule tab.
-function renderPeek(map) {
+function renderPeek() {
   const { schedule } = state.config;
   let label = 'Up next';
   let value;
-  if (!schedule.rules.length) {
-    label = 'Schedule';
-    value = 'Let the clock pick modes for you';
-  } else if (!schedule.enabled) {
+  if (!schedule.enabled) {
     label = 'Schedule off';
     value = 'Modes stay where you put them';
   } else {
-    const takeover = nextTakeover(map, nowMinute());
-    value = takeover
-      ? `${modeLabel(takeover.rule.mode)} at ${formatMinutes(takeover.minute)}`
-      : `${modeLabel(map[nowMinute()].mode)} all day`;
+    const { next, single, mode, v } = scheduleNow();
+    value = single
+      ? `${Curve.describe(mode, v)} all day`
+      : `${Curve.describe(next.mode, next.v)} at ${Curve.clock(next.t)}`;
   }
   el.peekLabel.textContent = label;
   el.peekValue.textContent = value;
-
-  const now = document.createElement('span');
-  now.className = 'ribbon-now';
-  now.style.left = `${(nowMinute() / DAY) * 100}%`;
-  el.peekRibbon.replaceChildren(...buildSegments(map), now);
+  Curve.drawStrip(el.peekStrip, schedulePoints());
   el.peekRibbon.toggleAttribute('data-off', !schedule.enabled);
 }
 
-function commitRules(rules) {
-  api.setSchedule({ rules });
-}
-
-function updateRule(id, patch) {
-  commitRules(state.config.schedule.rules.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-}
-
-// Commit on blur or Enter: `change` fires on the first keystroke because the
-// field always holds a complete time, which used to kill focus mid-edit.
-function timeField(rule, field) {
-  const input = document.createElement('input');
-  input.type = 'time';
-  input.value = rule[field];
-  input.setAttribute('aria-label', field === 'start' ? 'Starts at' : 'Ends at');
-  input.addEventListener('change', () => {
-    if (!input.value) input.value = rule[field];
-  });
-  input.addEventListener('blur', () => {
-    if (!input.value) input.value = rule[field];
-    else if (input.value !== rule[field]) updateRule(rule.id, { [field]: input.value });
-  });
-  input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') input.blur();
-  });
-  return input;
-}
-
-function modeSelect(rule) {
-  const select = document.createElement('select');
-  select.setAttribute('aria-label', 'Mode');
-  const button = document.createElement('button');
-  button.append(document.createElement('selectedcontent'));
-  select.append(button);
-  for (const mode of state.modes) {
-    const option = document.createElement('option');
-    option.value = mode.id;
-    const dot = document.createElement('span');
-    dot.className = 'mode-dot';
-    dot.dataset.mode = mode.id;
-    const text = document.createElement('span');
-    text.textContent = mode.label;
-    option.append(dot, text);
-    option.selected = mode.id === rule.mode;
-    select.append(option);
-  }
-  select.addEventListener('change', () => updateRule(rule.id, { mode: select.value }));
-  return select;
-}
-
-function buildRuleRow(rule) {
-  const row = document.createElement('div');
-  row.className = 'rule';
-  row.dataset.id = rule.id;
-  if (rule.id === arrivingRule) row.classList.add('arriving');
-
-  const top = document.createElement('div');
-  top.className = 'rule-top';
-  const dash = document.createElement('span');
-  dash.className = 'rule-dash';
-  dash.textContent = '–';
-
-  const remove = document.createElement('button');
-  remove.className = 'rule-remove';
-  remove.type = 'button';
-  remove.dataset.tip = 'Remove';
-  remove.setAttribute('aria-label', `Remove the ${rule.start} to ${rule.end} ${modeLabel(rule.mode)} time`);
-  remove.append(svg(ICON_X));
-  remove.addEventListener('click', () => removeRule(rule.id, row));
-
-  top.append(timeField(rule, 'start'), dash, timeField(rule, 'end'), modeSelect(rule), remove);
-
-  // Per-rule intensity, blended exactly like the main slider. A Normal rule has
-  // nothing to blend, so its slider sits out.
-  const bottom = document.createElement('div');
-  bottom.className = 'rule-bottom';
-
-  const now = document.createElement('span');
-  now.className = 'now-tag';
-  now.textContent = 'Now';
-  now.hidden = true;
-
-  const slider = document.createElement('input');
-  slider.className = 'range';
-  slider.type = 'range';
-  slider.min = '0';
-  slider.max = '100';
-  slider.step = '1';
-  slider.dataset.mode = rule.mode;
-  slider.setAttribute('aria-label', `Intensity from ${rule.start} to ${rule.end}`);
-
-  const value = document.createElement('span');
-  value.className = 'rule-value';
-
-  // A Normal range has nothing to blend, so it says so instead of offering a
-  // slider that does nothing.
-  const untouched = document.createElement('span');
-  untouched.className = 'rule-untouched';
-  untouched.textContent = 'Screen untouched';
-  const normal = rule.mode === 'normal';
-  slider.hidden = normal;
-  value.hidden = normal;
-  untouched.hidden = !normal;
-
-  slider.addEventListener('pointerdown', () => { draggingRule = rule.id; });
-  slider.addEventListener('input', () => {
-    const pct = Number(slider.value);
-    slider.style.setProperty('--pct', `${pct}%`);
-    value.textContent = `${pct}%`;
-    updateRule(rule.id, { intensity: pct / 100 });
-  });
-
-  bottom.append(now, slider, value, untouched);
-
-  const flag = document.createElement('p');
-  flag.className = 'rule-flag';
-  flag.hidden = true;
-  flag.append(svg(ICON_WARN), document.createTextNode('Hidden behind an earlier time'));
-
-  row.append(top, bottom, flag);
-  return row;
-}
-
-function renderRules(map) {
-  const rules = sortedRules(state.config.schedule.rules);
-  // Rebuild only when a rule is added, removed, retimed or remoded. Rebuilding
-  // mid-edit would kill a drag and steal focus out of the field being typed into.
-  const structure = rules.map((r) => `${r.id}|${r.start}|${r.end}|${r.mode}`).join(' / ');
-  if (structure !== rulesStructure) {
-    rulesStructure = structure;
-    el.rules.replaceChildren(...rules.map(buildRuleRow));
-    if (arrivingRule) {
-      const row = el.rules.querySelector(`[data-id="${CSS.escape(arrivingRule)}"]`);
-      arrivingRule = null;
-      if (row) requestAnimationFrame(() => row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
-    }
-  }
-
-  const owner = state.config.schedule.enabled ? map[nowMinute()] : null;
-  const owned = new Set(map.filter(Boolean).map((r) => r.id));
-
-  for (const row of el.rules.children) {
-    const rule = rules.find((r) => r.id === row.dataset.id);
-    if (!rule) continue;
-    const isNow = owner && owner.id === rule.id;
-    row.toggleAttribute('data-now', Boolean(isNow));
-    row.querySelector('.now-tag').hidden = !isNow;
-    row.querySelector('.rule-flag').hidden = owned.has(rule.id);
-
-    if (row.dataset.id === draggingRule) continue;
-    const pct = percent(ruleIntensity(rule));
-    const slider = row.querySelector('.range');
-    slider.value = String(pct);
-    slider.style.setProperty('--pct', `${pct}%`);
-    row.querySelector('.rule-value').textContent = `${pct}%`;
-  }
-
-  const empty = rules.length === 0;
-  el.rulesEmpty.hidden = !empty;
-  el.ribbon.hidden = empty;
-  el.ribbon.nextElementSibling.hidden = empty;
-  el.rules.toggleAttribute('data-off', !state.config.schedule.enabled);
-}
-
-function renderSchedule(map) {
+function renderSchedule() {
   const { schedule } = state.config;
+  if (!curve) {
+    Curve.setModes(state.modes);
+    curve = Curve.createEditor({
+      modes: state.modes,
+      onChange: (points) => api.setSchedule({ points }),
+      onRemove: (point, text) => showToast(`Removed ${point.time} · ${text}`, () => curve.restore(point)),
+    });
+  }
   el.scheduleEnabled.checked = schedule.enabled;
 
   let sub;
-  if (!schedule.rules.length) sub = 'Add a time to begin';
-  else if (!schedule.enabled) sub = 'Off. Modes stay where you put them';
+  if (!schedule.enabled) sub = 'Off. Modes stay where you put them';
   else {
-    const now = nowMinute();
-    const rule = map[now];
-    const change = nextChange(map, now);
-    if (rule) sub = change ? `${modeLabel(rule.mode)} until ${formatMinutes(change.minute)}` : `${modeLabel(rule.mode)} all day`;
-    else sub = change ? `Hands off until ${formatMinutes(change.minute)}` : 'Hands off';
+    const { next, single, mode, v } = scheduleNow();
+    if (!state.scheduleDriving) sub = single ? 'Set by hand' : `Set by hand until ${Curve.clock(next.t)}`;
+    else if (single) sub = `${Curve.describe(mode, v)} all day`;
+    else sub = `${Curve.describe(mode, v)} now · ${Curve.describe(next.mode, next.v)} at ${Curve.clock(next.t)}`;
   }
   el.scheduleSub.textContent = sub;
-
-  renderRibbon(map);
-  renderRules(map);
-}
-
-function removeRule(id, row) {
-  const rules = state.config.schedule.rules;
-  const index = rules.findIndex((r) => r.id === id);
-  if (index === -1) return;
-  const removed = rules[index];
-  const commit = () => commitRules(state.config.schedule.rules.filter((r) => r.id !== id));
-  if (row && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    row.classList.add('leaving');
-    row.addEventListener('animationend', commit, { once: true });
-  } else {
-    commit();
-  }
-  showToast(`Removed ${removed.start}–${removed.end} ${modeLabel(removed.mode)}`, () => {
-    const next = [...state.config.schedule.rules];
-    next.splice(Math.min(index, next.length), 0, removed);
-    arrivingRule = removed.id;
-    commitRules(next);
-  });
-}
-
-// A new time fills the longest stretch of the day nothing covers yet, so adding
-// one never quietly fights an existing range. Night-time gaps default to Red
-// only, daytime ones to No blue.
-function freshRule() {
-  const rules = state.config.schedule.rules;
-  const id = `rule-${Date.now()}`;
-  if (!rules.length) return { id, start: '21:00', end: '07:00', mode: 'redonly', intensity: 1 };
-
-  const map = dayMap(rules);
-  let best = null;
-  const firstCovered = map.findIndex(Boolean);
-  if (firstCovered !== -1) {
-    let runStart = null;
-    for (let step = 1; step <= DAY; step++) {
-      const minute = (firstCovered + step) % DAY;
-      if (!map[minute] && runStart === null) runStart = step;
-      if ((map[minute] || step === DAY) && runStart !== null) {
-        const length = step - runStart;
-        if (!best || length > best.length) best = { start: (firstCovered + runStart) % DAY, length };
-        runStart = null;
-      }
-    }
-  }
-
-  if (best && best.length >= 30) {
-    // Snap inwards to quarter hours, so the fields read cleanly.
-    const start = Math.ceil(best.start / 15) * 15;
-    const end = Math.floor((best.start + best.length) / 15) * 15;
-    const span = end - start >= 15 ? { start, end } : { start: best.start, end: best.start + best.length };
-    const middle = (span.start + (span.end - span.start) / 2) % DAY;
-    const night = middle >= 20 * 60 || middle < 6 * 60;
-    return {
-      id,
-      start: formatMinutes(span.start),
-      end: formatMinutes(span.end),
-      mode: night ? 'redonly' : 'noblue',
-      intensity: 1,
-    };
-  }
-
-  // The day is spoken for: offer the next hour, which the list will flag if an
-  // earlier range hides it.
-  const hour = (Math.floor(nowMinute() / 60) + 1) % 24;
-  return { id, start: formatMinutes(hour * 60), end: formatMinutes(hour * 60 + 60), mode: 'noblue', intensity: 1 };
+  curve.update(schedule.points, schedule.enabled);
 }
 
 // --- brightness -------------------------------------------------------------
@@ -782,7 +444,10 @@ function selectPanel(name) {
     panel.hidden = panel.dataset.panel !== name;
   }
   document.querySelector('main').scrollTop = 0;
-  // The desk measures its own width, which a hidden panel does not have.
+  // The desk, the curve and the strip measure their own width, which a hidden
+  // panel does not have.
+  if (name === 'colour' && state) renderPeek();
+  if (name === 'schedule' && curve) curve.render();
   if (name === 'brightness' && state) {
     displaysSignature = null;
     renderBrightness();
@@ -813,9 +478,8 @@ function hideToast() {
 
 function render(next) {
   state = next;
-  const map = dayMap(state.config.schedule.rules);
-  renderColour(map);
-  renderSchedule(map);
+  renderColour();
+  renderSchedule();
   renderBrightness();
   renderSettings();
   renderStatus();
@@ -825,13 +489,12 @@ function render(next) {
   }
 }
 
-// The status line and the ribbon's now marker move with the clock, not just
-// with state changes.
+// The status lines and the now markers move with the clock, not just with
+// state changes.
 setInterval(() => {
   if (!state) return;
-  const map = dayMap(state.config.schedule.rules);
-  renderColour(map);
-  renderSchedule(map);
+  renderColour();
+  renderSchedule();
 }, 20000);
 
 // --- events -----------------------------------------------------------------
@@ -869,17 +532,10 @@ el.intensity.addEventListener('input', () => {
 window.addEventListener('pointerup', () => {
   draggingIntensity = false;
   draggingBrightness = null;
-  draggingRule = null;
 });
 
 el.scheduleEnabled.addEventListener('change', () => {
   api.setSchedule({ enabled: el.scheduleEnabled.checked });
-});
-
-el.addRule.addEventListener('click', () => {
-  const rule = freshRule();
-  arrivingRule = rule.id;
-  commitRules([...state.config.schedule.rules, rule]);
 });
 
 el.linkDisplays.addEventListener('click', () => {
@@ -915,7 +571,8 @@ el.toastUndo.addEventListener('click', () => {
 // 1-4 pick a mode, as long as nobody is typing into a field.
 document.addEventListener('keydown', (event) => {
   if (!state || event.ctrlKey || event.altKey || event.metaKey) return;
-  if (event.target.closest('input, select, textarea')) return;
+  // The graph has its own keys: there 1-4 set the selected point's mode.
+  if (event.target.closest('input, select, textarea, #graph')) return;
   const index = Number(event.key) - 1;
   if (Number.isInteger(index) && index >= 0 && index < state.modes.length) {
     api.setMode(state.modes[index].id);

@@ -252,13 +252,13 @@
           <span class="peek-label" id="peek-label">Up next</span>
           <span class="peek-value" id="peek-value"></span>
         </span>
-        <span class="peek-ribbon" id="peek-ribbon" aria-hidden="true"></span>
+        <span class="peek-ribbon" id="peek-ribbon" aria-hidden="true"><svg id="peek-strip"></svg></span>
         <svg class="peek-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" /></svg>
       </button>
     </section>
 
     <!-- Schedule ---------------------------------------------------------- -->
-    <section class="panel" data-panel="schedule" role="tabpanel" aria-label="Schedule" hidden>
+    <section class="panel schedule-panel" data-panel="schedule" role="tabpanel" aria-label="Schedule" hidden>
       <div class="section-head">
         <div class="section-title">
           <h2>Follow the clock</h2>
@@ -270,24 +270,46 @@
         </label>
       </div>
 
-      <div class="ribbon" id="ribbon" aria-hidden="true">
-        <div class="ribbon-track" id="ribbon-track"></div>
-        <div class="ribbon-now" id="ribbon-now"></div>
+      <div class="modebar" id="point-modes" role="radiogroup" aria-label="Mode of the selected point"></div>
+
+      <div class="chart">
+        <div class="graph" id="graph" tabindex="0" aria-label="Filter strength over the day. Arrows move the selected point, Tab picks the next one.">
+          <svg id="graph-svg" aria-hidden="true"></svg>
+          <div class="readout" id="readout"></div>
+          <button class="zoom-out" id="zoom-out" type="button">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M13.5 6V2.5H10M2.5 10v3.5H6M13.5 10v3.5H10" /></svg>
+            Whole day
+          </button>
+          <div class="drag-tag" id="drag-tag" hidden></div>
+        </div>
+        <div class="hours" id="hours" aria-hidden="true"></div>
+        <div class="day-strip" id="day-strip" aria-hidden="true"><svg id="day-strip-svg"></svg></div>
       </div>
-      <div class="ribbon-scale" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
 
-      <div class="rules" id="rules"></div>
-
-      <div class="empty" id="rules-empty" hidden>
-        <svg class="empty-pip" viewBox="10 50 380 340" aria-hidden="true"><use href="#pip-mono" /></svg>
-        <p class="empty-title">No times yet</p>
-        <p class="empty-text">Add one, and Pip takes the night shift.</p>
+      <div class="point">
+        <div class="point-row">
+          <div class="stepper">
+            <button class="icon-button" id="point-prev" type="button" data-tip="Previous point" aria-label="Previous point"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4 5.5 8l4 4" /></svg></button>
+            <input class="point-time" id="point-time" type="time" aria-label="Time of this point" />
+            <button class="icon-button" id="point-next" type="button" data-tip="Next point" aria-label="Next point"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4l4 4-4 4" /></svg></button>
+          </div>
+          <span class="then">then</span>
+          <div class="seg" role="group" aria-label="Until the next point">
+            <button id="point-hold" type="button" data-tip="Stay put until the next point">
+              <svg viewBox="0 0 16 10" aria-hidden="true"><path d="M1.5 7.5h6v-5h7" /></svg>Hold
+            </button>
+            <button id="point-glide" type="button" data-tip="Ease into the next point">
+              <svg viewBox="0 0 16 10" aria-hidden="true"><path d="M1.5 7.5C7 7.5 9 2.5 14.5 2.5" /></svg>Glide
+            </button>
+          </div>
+          <button class="icon-button point-remove" id="point-remove" type="button" data-tip="Remove this point" aria-label="Remove this point"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg></button>
+        </div>
+        <div class="point-strength" id="point-strength">
+          <label for="point-intensity">Strength</label>
+          <input class="range" id="point-intensity" type="range" min="0" max="100" step="1" />
+          <output id="point-intensity-value" for="point-intensity"></output>
+        </div>
       </div>
-
-      <button class="button-add" id="add-rule" type="button">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>
-        <span>Add a time</span>
-      </button>
     </section>
 
     <!-- Brightness -------------------------------------------------------- -->
@@ -373,6 +395,7 @@
 
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
+  <script src="curve.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -14,9 +14,10 @@ const DEFAULTS = {
   brightness: {},
   schedule: {
     enabled: false,
-    rules: [
-      { id: 'day', start: '07:00', end: '21:00', mode: 'normal', intensity: 1 },
-      { id: 'evening', start: '21:00', end: '07:00', mode: 'redonly', intensity: 1 },
+    points: [
+      { id: 'morning', time: '07:00', mode: 'normal', intensity: 0, glide: false },
+      { id: 'evening', time: '20:00', mode: 'noblue', intensity: 0.5, glide: true },
+      { id: 'night', time: '22:00', mode: 'redonly', intensity: 1, glide: false },
     ],
   },
   startup: { runAtLogin: false, startHidden: true },
@@ -42,56 +43,81 @@ function sanitizeBrightness(raw) {
   return out;
 }
 
-// Ranges carry start and end; a legacy point rule (bare `time`) is kept apart so
-// it can be given an end once all points are known.
+// Plenty for any real day, and a ceiling on what a hand-edited config can ask
+// the editor to draw.
+const MAX_POINTS = 96;
+
+// A point owns the screen from its time until the next point. Normal has no
+// strength, so its intensity is pinned to 0, which is also where the curve
+// draws it.
+function sanitizePoint(raw, index) {
+  if (!raw || typeof raw !== 'object' || !isMode(raw.mode) || !TIME.test(raw.time)) return null;
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : `point-${index}-${Date.now()}`,
+    time: raw.time,
+    mode: raw.mode,
+    intensity: raw.mode === 'normal' ? 0 : clamp01(raw.intensity, 1),
+    glide: raw.glide === true,
+  };
+}
+
+// Ranges carry start and end; an older point rule (bare `time`) owned the screen
+// up to the next point, which is exactly what a point means now.
 function sanitizeRule(raw, index) {
-  if (!raw || typeof raw !== 'object') return null;
-  if (!isMode(raw.mode)) return null;
+  if (!raw || typeof raw !== 'object' || !isMode(raw.mode)) return null;
   const base = {
     id: typeof raw.id === 'string' && raw.id ? raw.id : `rule-${index}-${Date.now()}`,
     mode: raw.mode,
     intensity: clamp01(raw.intensity, 1),
   };
-  if (TIME.test(raw.start) && TIME.test(raw.end)) {
-    return { ...base, start: raw.start, end: raw.end };
-  }
-  if (TIME.test(raw.time)) return { ...base, point: raw.time };
+  if (TIME.test(raw.start) && TIME.test(raw.end)) return { ...base, start: raw.start, end: raw.end };
+  if (TIME.test(raw.time)) return { ...base, start: raw.time, end: null };
   return null;
 }
 
-// Old points owned the screen up to the next point, so each becomes a range
-// ending where its successor starts. That reproduces the previous behaviour
-// exactly, including a lone point spanning the whole day.
-function expandPoints(rules) {
-  const points = rules.filter((r) => r.point).sort((a, b) => a.point.localeCompare(b.point));
-  if (!points.length) return rules;
-  const ranges = rules.filter((r) => !r.point);
-  const converted = points.map((r, i) => ({
-    id: r.id, start: r.point, end: points[(i + 1) % points.length].point,
-    mode: r.mode, intensity: r.intensity,
-  }));
-  return [...ranges, ...converted];
+// Range schedules become points: each range starts a held point, and an end
+// that no other range picks up hands the screen back to Normal there.
+function pointsFromRules(rules) {
+  const starts = new Set(rules.map((r) => r.start));
+  const points = rules.map((r) => ({ id: r.id, time: r.start, mode: r.mode, intensity: r.intensity }));
+  for (const r of rules) {
+    if (r.end && r.end !== r.start && !starts.has(r.end)) {
+      starts.add(r.end);
+      points.push({ id: `${r.id}-end`, time: r.end, mode: 'normal' });
+    }
+  }
+  return points;
+}
+
+function sanitizeSchedule(raw) {
+  const schedule = raw && typeof raw === 'object' ? raw : {};
+  let source = DEFAULTS.schedule.points;
+  if (Array.isArray(schedule.points)) source = schedule.points;
+  else if (Array.isArray(schedule.rules)) source = pointsFromRules(schedule.rules.map(sanitizeRule).filter(Boolean));
+
+  // One point per minute; the first one listed keeps it.
+  const seen = new Set();
+  const points = source.map(sanitizePoint).filter((p) => {
+    if (!p || seen.has(p.time)) return false;
+    seen.add(p.time);
+    return true;
+  }).sort((a, b) => a.time.localeCompare(b.time)).slice(0, MAX_POINTS);
+
+  // A curve needs something to draw. Nothing usable means the defaults, off.
+  if (!points.length) return { enabled: false, points: DEFAULTS.schedule.points.map((p) => ({ ...p })) };
+  return { enabled: schedule.enabled === true, points };
 }
 
 function sanitize(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
-  const schedule = src.schedule && typeof src.schedule === 'object' ? src.schedule : {};
   const startup = src.startup && typeof src.startup === 'object' ? src.startup : {};
-  const rules = expandPoints(
-    Array.isArray(schedule.rules)
-      ? schedule.rules.map(sanitizeRule).filter(Boolean)
-      : DEFAULTS.schedule.rules.slice(),
-  );
 
   return {
     mode: isMode(src.mode) ? src.mode : DEFAULTS.mode,
     intensity: clamp01(src.intensity, DEFAULTS.intensity),
     theme: src.theme === 'light' ? 'light' : 'dark',
     brightness: sanitizeBrightness(src.brightness),
-    schedule: {
-      enabled: schedule.enabled === true,
-      rules: rules.sort((a, b) => a.start.localeCompare(b.start)),
-    },
+    schedule: sanitizeSchedule(src.schedule),
     startup: {
       runAtLogin: startup.runAtLogin === true,
       startHidden: startup.startHidden !== false,
@@ -137,4 +163,4 @@ function save(patch) {
   return config;
 }
 
-module.exports = { load, get, save, flush, sanitize, DEFAULTS, MIN_BRIGHTNESS };
+module.exports = { load, get, save, flush, sanitize, DEFAULTS, MIN_BRIGHTNESS, MAX_POINTS };

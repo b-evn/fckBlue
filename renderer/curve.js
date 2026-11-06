@@ -1,0 +1,659 @@
+// The schedule as a curve of filter strength over the day. Each point carries a
+// mode; after it the strength holds until the next point or glides there on an
+// eased curve. Normal is no filter, so its points sit on the floor.
+//
+// The editor keeps its own copy of the points so drags track the pointer one to
+// one, and hands every change to onChange. Sampling matches src/scheduler.js,
+// so the screen follows the line that is drawn.
+
+const Curve = (() => {
+  const DAY = 24 * 60;
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const PAD_TOP = 32;
+  const PAD_BOTTOM = 10;
+  const CLUSTER_PX = 14; // points closer than a fingertip fold into a count
+  const MIN_SPAN = 60; // the closest zoom: one hour across the graph
+  const NEIGHBOUR_GAP = 5; // minutes; points never share or swap a slot
+
+  let labels = {};
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const wrap = (t) => ((t % DAY) + DAY) % DAY;
+  const clock = (t) => { const m = wrap(Math.round(t)); return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
+  const minutesOf = (time) => { const [h, m] = time.split(':').map(Number); return h * 60 + m; };
+  const smooth = (f) => f * f * (3 - 2 * f);
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  const label = (mode) => labels[mode] || mode;
+  const describe = (mode, v) => (mode === 'normal' ? label('normal') : `${label(mode)} ${pct(v)}`);
+  const nowMinute = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+
+  function el(tag, attrs, parent) {
+    const node = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+
+  function setModes(modes) {
+    labels = Object.fromEntries(modes.map((m) => [m.id, m.label]));
+  }
+
+  // Points as the editor holds them: minutes and a 0-1 strength.
+  const fromConfig = (p) => ({ id: p.id, t: minutesOf(p.time), v: p.intensity, mode: p.mode, glide: p.glide });
+  const toConfig = (p) => ({ id: p.id, time: clock(p.t), mode: p.mode, intensity: Math.round(p.v * 100) / 100, glide: p.glide });
+
+  // What the curve says at minute t. Gliding into or out of Normal keeps the
+  // other mode throughout; between two filters the mode hands over halfway.
+  function sample(points, t) {
+    t = wrap(t);
+    const ns = [...points].sort((a, b) => a.t - b.t);
+    let i = ns.length - 1;
+    for (let k = 0; k < ns.length; k++) if (ns[k].t <= t) i = k;
+    const a = ns[i];
+    const b = ns[(i + 1) % ns.length];
+    if (!a.glide || ns.length < 2) return { v: a.v, mode: a.mode, point: a, next: b };
+    let span = b.t - a.t; if (span <= 0) span += DAY;
+    let into = t - a.t; if (into < 0) into += DAY;
+    const f = smooth(Math.min(1, into / span));
+    let mode;
+    if (a.mode === 'normal') mode = b.mode;
+    else if (b.mode === 'normal') mode = a.mode;
+    else mode = f < 0.5 ? a.mode : b.mode;
+    return { v: a.v + (b.v - a.v) * f, mode, point: a, next: b, gliding: true };
+  }
+
+  // The whole day as a strip of five-minute slots, each in its mode's colour
+  // and as solid as it is strong.
+  function drawStrip(svg, points, view) {
+    const w = svg.parentElement.clientWidth; const h = svg.parentElement.clientHeight;
+    if (!w || !h) return;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.textContent = '';
+    if (points.length) {
+      const slot = 5;
+      for (let t = 0; t < DAY; t += slot) {
+        const at = sample(points, t + slot / 2);
+        const strength = at.mode === 'normal' ? 0.1 : 0.25 + at.v * 0.75;
+        el('rect', { x: (t / DAY) * w, y: 0, width: (slot / DAY) * w + 0.5, height: h, style: `fill: var(--m-${at.mode}); opacity: ${strength.toFixed(2)}` }, svg);
+      }
+    }
+    el('rect', { class: 'strip-now', x: (nowMinute() / DAY) * w - 0.75, y: 0, width: 1.5, height: h }, svg);
+    if (view && view.span < DAY - 0.5) {
+      const x1 = (view.start / DAY) * w; const x2 = ((view.start + view.span) / DAY) * w;
+      el('rect', { class: 'strip-shade', x: 0, y: 0, width: x1, height: h }, svg);
+      el('rect', { class: 'strip-shade', x: x2, y: 0, width: w - x2, height: h }, svg);
+      el('rect', { class: 'strip-view', x: x1 + 0.75, y: 0.75, width: Math.max(4, x2 - x1 - 1.5), height: h - 1.5, rx: 3 }, svg);
+    }
+  }
+
+  function createEditor({ modes, onChange, onRemove }) {
+    const $ = (id) => document.getElementById(id);
+    const graph = $('graph');
+    const svg = $('graph-svg');
+    const strip = $('day-strip');
+    const stripSvg = $('day-strip-svg');
+    const tag = $('drag-tag');
+    const range = $('point-intensity');
+
+    let points = [];
+    let sel = null;
+    let enabled = false;
+    const view = { start: 0, span: DAY };
+    let hover = null; // { t, add } while the pointer is over the graph
+    let born = null;
+    let drag = null;
+    let scrubbing = false;
+    // Edits sent but not yet echoed back. Older state arriving meanwhile is
+    // ignored, so a slow round trip never snaps a point back mid-drag.
+    let pending = null;
+
+    const W = () => graph.clientWidth;
+    const H = () => graph.clientHeight;
+    const xOf = (t) => ((t - view.start) / view.span) * W();
+    const tOf = (x) => view.start + (x / W()) * view.span;
+    const yOf = (v) => PAD_TOP + (1 - v) * (H() - PAD_TOP - PAD_BOTTOM);
+    const vOf = (y) => 1 - (y - PAD_TOP) / (H() - PAD_TOP - PAD_BOTTOM);
+    const sorted = () => points.sort((a, b) => a.t - b.t);
+    const selIndex = () => points.findIndex((p) => p.id === sel);
+    const selPoint = () => points[selIndex()];
+
+    function commit() {
+      const out = sorted().map(toConfig);
+      pending = { json: JSON.stringify(out), at: Date.now() };
+      onChange(out);
+    }
+
+    // --- svg scaffolding: layers stay put, points are kept by id -------------
+
+    const defs = el('defs', {}, svg);
+    for (const m of modes) {
+      const g = el('linearGradient', { id: `fill-${m.id}`, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+      el('stop', { offset: 0, style: `stop-color: var(--m-${m.id}); stop-opacity: ${m.id === 'normal' ? 0 : 0.26}` }, g);
+      el('stop', { offset: 1, style: `stop-color: var(--m-${m.id}); stop-opacity: 0` }, g);
+    }
+    const blendDefs = el('g', {}, defs);
+    const layer = {};
+    for (const name of ['grid', 'fill', 'line', 'now', 'hover', 'nodes', 'clusters', 'labels', 'selected']) {
+      layer[name] = el('g', {}, svg);
+    }
+    const nodeEls = new Map();
+    function nodeEl(p) {
+      let g = nodeEls.get(p.id);
+      if (!g) {
+        g = el('g', { class: 'g-node', 'data-id': p.id }, layer.nodes);
+        el('circle', { class: 'hit', r: 12 }, g);
+        el('circle', { class: 'halo', r: 10 }, g);
+        el('circle', { class: 'dot', r: 5 }, g);
+        nodeEls.set(p.id, g);
+      }
+      return g;
+    }
+
+    // --- render -----------------------------------------------------------------
+
+    function render() {
+      const w = W(); const h = H();
+      if (!w || !h || !points.length) return; // hidden panel: nothing to measure
+      sorted();
+      const lo = view.start; const hi = view.start + view.span;
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+
+      // Grid: one line per label step, fainter ones between.
+      layer.grid.textContent = '';
+      const step = view.span > 720 ? 180 : view.span > 360 ? 60 : view.span > 150 ? 30 : 15;
+      const minor = step >= 180 ? 60 : step >= 60 ? 15 : step >= 30 ? 10 : 5;
+      for (let t = Math.ceil(lo / minor) * minor; t <= hi; t += minor) {
+        const x = Math.round(xOf(t)) + 0.5;
+        el('line', { class: t % step === 0 ? 'g-grid major' : 'g-grid', x1: x, x2: x, y1: PAD_TOP - 6, y2: h }, layer.grid);
+      }
+      for (const v of [1, 0.5, 0]) {
+        const y = Math.round(yOf(v)) + 0.5;
+        el('line', { class: v === 0 ? 'g-grid floor' : 'g-grid', x1: 0, x2: w, y1: y, y2: y }, layer.grid);
+      }
+
+      // Segments, with the day repeated either side so midnight wraps cleanly.
+      layer.fill.textContent = '';
+      layer.line.textContent = '';
+      blendDefs.textContent = '';
+      const ext = [];
+      for (const k of [-1, 0, 1]) for (const p of points) ext.push({ ...p, t: p.t + k * DAY });
+      ext.sort((a, b) => a.t - b.t);
+      if (points.length === 1) ext.push({ ...points[0], t: points[0].t + 2 * DAY });
+      for (let i = 0; i < ext.length - 1; i++) {
+        const a = ext[i]; const b = ext[i + 1];
+        if (b.t < lo || a.t > hi) continue;
+        const glide = a.glide && points.length > 1;
+        const xa = xOf(a.t); const xb = xOf(b.t);
+        const ya = yOf(a.v); const yb = yOf(b.v);
+        let line;
+        let top;
+        if (glide) {
+          const pts = [];
+          const steps = Math.max(2, Math.ceil(Math.abs(xb - xa) / 3));
+          for (let k = 0; k <= steps; k++) {
+            const f = k / steps;
+            pts.push(`${(xa + (xb - xa) * f).toFixed(1)} ${(ya + (yb - ya) * smooth(f)).toFixed(1)}`);
+          }
+          line = `M${pts.join(' L')}`;
+          top = line;
+        } else {
+          line = `M${xa} ${ya} H${xb} V${yb}`;
+          top = `M${xa} ${ya} H${xb}`;
+        }
+        // Gliding out of Normal is the next filter rising from nothing, so it
+        // wears that filter's colour.
+        const tint = a.mode === 'normal' && glide ? b.mode : a.mode;
+        el('path', { d: `${top} L${xb} ${h} L${xa} ${h} Z`, fill: `url(#fill-${tint})` }, layer.fill);
+        let stroke = `var(--m-${tint})`;
+        if (glide && a.mode !== 'normal' && b.mode !== 'normal' && b.mode !== a.mode) {
+          const gid = `blend-${i}`;
+          const g = el('linearGradient', { id: gid, gradientUnits: 'userSpaceOnUse', x1: xa, x2: xb, y1: 0, y2: 0 }, blendDefs);
+          el('stop', { offset: 0.25, style: `stop-color: var(--m-${a.mode})` }, g);
+          el('stop', { offset: 0.75, style: `stop-color: var(--m-${b.mode})` }, g);
+          stroke = `url(#${gid})`;
+        }
+        el('path', { class: tint === 'normal' ? 'g-line off' : 'g-line', d: line, style: `stroke: ${stroke}` }, layer.line);
+      }
+
+      // Now: a quiet line and a dot riding the curve.
+      layer.now.textContent = '';
+      const now = nowMinute();
+      if (now >= lo && now <= hi) {
+        const x = Math.round(xOf(now)) + 0.5;
+        const cy = yOf(sample(points, now).v);
+        el('line', { class: 'g-now', x1: x, x2: x, y1: PAD_TOP - 6, y2: h }, layer.now);
+        el('circle', { class: 'g-now-dot', cx: x, cy, r: 3.5 }, layer.now);
+        // The label goes where the room is: down on the floor under a high
+        // curve, beside the dot when the curve itself is down there.
+        const low = cy > yOf(0.3);
+        const text = el('text', { class: 'g-now-label', x: x + 7, y: low ? cy - 7 : h - 4 }, layer.now);
+        text.textContent = 'now';
+        if (x > w - 30) { text.setAttribute('x', x - 7); text.setAttribute('text-anchor', 'end'); }
+      }
+
+      // Hover: a hairline, and a ghost point when the pointer is on the line.
+      layer.hover.textContent = '';
+      if (hover && !drag) {
+        const x = xOf(hover.t);
+        el('line', { class: 'g-hover', x1: x, x2: x, y1: PAD_TOP - 6, y2: h }, layer.hover);
+        if (hover.add) {
+          const g = el('g', { class: 'g-ghost', transform: `translate(${x} ${yOf(sample(points, hover.t).v)})` }, layer.hover);
+          el('circle', { r: 7 }, g);
+          el('path', { d: 'M-3 0H3M0 -3V3' }, g);
+        }
+      }
+
+      // Points. Neighbours closer than a fingertip fold into a count; the
+      // selected point never folds, since it is the one being worked on.
+      const visible = points.filter((p) => p.t >= lo - 1 && p.t <= hi + 1 && p.id !== sel);
+      const groups = [];
+      for (const p of visible) {
+        const last = groups[groups.length - 1];
+        if (last && xOf(p.t) - xOf(last[last.length - 1].t) < CLUSTER_PX) last.push(p);
+        else groups.push([p]);
+      }
+      const shown = new Set([sel]);
+      layer.clusters.textContent = '';
+      for (const group of groups) {
+        if (group.length === 1) { shown.add(group[0].id); continue; }
+        const cx = group.reduce((sum, p) => sum + xOf(p.t), 0) / group.length;
+        const cy = Math.min(...group.map((p) => yOf(p.v)));
+        const g = el('g', { class: 'g-cluster', 'data-ids': group.map((p) => p.id).join(' '), transform: `translate(${cx} ${cy})` }, layer.clusters);
+        el('rect', { x: -11, y: -9, width: 22, height: 18, rx: 9 }, g);
+        el('text', { y: 3.5, 'text-anchor': 'middle' }, g).textContent = group.length;
+      }
+      for (const [id, g] of nodeEls) {
+        if (!points.some((p) => p.id === id)) { g.remove(); nodeEls.delete(id); }
+      }
+      for (const p of points) {
+        const g = nodeEl(p);
+        g.style.display = shown.has(p.id) ? '' : 'none';
+        g.setAttribute('transform', `translate(${xOf(p.t)} ${yOf(p.v)})`);
+        g.classList.toggle('normal', p.mode === 'normal');
+        g.toggleAttribute('data-selected', p.id === sel);
+        g.toggleAttribute('data-dragging', !!drag && drag.kind === 'point' && drag.id === p.id && drag.moved);
+        g.style.setProperty('--c', `var(--m-${p.mode})`);
+        const home = p.id === sel ? layer.selected : layer.nodes;
+        if (g.parentNode !== home) home.appendChild(g);
+        if (born === p.id) { g.classList.remove('born'); void g.getBBox(); g.classList.add('born'); born = null; }
+      }
+
+      // What the height means, in words rather than numbers.
+      layer.labels.textContent = '';
+      el('text', { class: 'g-ylabel', x: 6, y: yOf(1) + 11 }, layer.labels).textContent = 'Strong';
+      el('text', { class: 'g-ylabel', x: 6, y: yOf(0) - 4 }, layer.labels).textContent = 'Off';
+
+      renderTag();
+      renderHours(step);
+      drawStrip(stripSvg, points, view);
+      renderControls();
+    }
+
+    // While dragging, the point says where it is.
+    function renderTag() {
+      const p = selPoint();
+      if (!drag || drag.kind !== 'point' || !drag.moved || !p) { tag.hidden = true; return; }
+      tag.hidden = false;
+      tag.textContent = p.mode === 'normal' ? clock(p.t) : `${clock(p.t)} · ${pct(p.v)}`;
+      const x = clamp(xOf(p.t), tag.offsetWidth / 2 + 4, W() - tag.offsetWidth / 2 - 4);
+      const y = yOf(p.v);
+      tag.style.left = `${x}px`;
+      tag.style.top = `${y < PAD_TOP + 28 ? y + 14 : y - 32}px`;
+    }
+
+    function renderHours(step) {
+      const hours = $('hours');
+      hours.textContent = '';
+      for (let t = Math.ceil(view.start / step) * step; t <= view.start + view.span; t += step) {
+        const span = document.createElement('span');
+        span.textContent = step >= 60 ? pad(t === DAY ? 24 : Math.floor(t / 60) % 24) : clock(t);
+        span.style.left = `${clamp(xOf(t), 8, W() - 8)}px`;
+        hours.appendChild(span);
+      }
+    }
+
+    function renderControls() {
+      const p = selPoint();
+      if (!p) return;
+      const readout = $('readout');
+      if (hover && !drag) {
+        const at = sample(points, hover.t);
+        readout.innerHTML = '';
+        const b = document.createElement('b');
+        b.textContent = clock(hover.t);
+        const span = document.createElement('span');
+        span.textContent = describe(at.mode, at.v);
+        readout.append(b, span);
+        if (hover.add) {
+          const em = document.createElement('em');
+          em.textContent = 'Click to add';
+          readout.append(em);
+        }
+      } else {
+        const dot = document.createElement('i');
+        dot.style.setProperty('--c', `var(--m-${p.mode})`);
+        const b = document.createElement('b');
+        b.textContent = clock(p.t);
+        const span = document.createElement('span');
+        span.textContent = describe(p.mode, p.v);
+        readout.replaceChildren(dot, b, span);
+      }
+      $('zoom-out').toggleAttribute('data-shown', view.span < DAY - 0.5);
+
+      for (const b of $('point-modes').children) b.setAttribute('aria-checked', String(b.dataset.mode === p.mode));
+      const time = $('point-time');
+      if (document.activeElement !== time) time.value = clock(p.t);
+      $('point-hold').setAttribute('aria-pressed', String(!p.glide));
+      $('point-glide').setAttribute('aria-pressed', String(p.glide));
+      $('point-remove').disabled = points.length < 2;
+
+      const off = p.mode === 'normal';
+      range.disabled = off;
+      range.dataset.mode = p.mode;
+      if (!scrubbing) range.value = String(Math.round(p.v * 100));
+      range.style.setProperty('--pct', `${off ? 0 : Math.round(p.v * 100)}%`);
+      $('point-intensity-value').textContent = off ? 'Off' : pct(p.v);
+      $('point-strength').toggleAttribute('data-off', off);
+
+      graph.toggleAttribute('data-off', !enabled);
+      strip.toggleAttribute('data-off', !enabled);
+    }
+
+    // --- view: every change of zoom or position eases into place -------------
+
+    let raf = 0;
+    let goal = null;
+    function fit(v) {
+      const span = clamp(v.span, MIN_SPAN, DAY);
+      return { span, start: clamp(v.start, 0, DAY - span) };
+    }
+    function animateTo(target, ms = 300) {
+      goal = fit(target);
+      const from = { ...view };
+      const to = goal;
+      const t0 = performance.now();
+      cancelAnimationFrame(raf);
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) ms = 1;
+      const tick = (now) => {
+        const k = Math.min(1, (now - t0) / ms);
+        const e = 1 - Math.pow(1 - k, 3);
+        view.start = from.start + (to.start - from.start) * e;
+        view.span = from.span + (to.span - from.span) * e;
+        render();
+        if (k < 1) raf = requestAnimationFrame(tick);
+        else goal = null;
+      };
+      raf = requestAnimationFrame(tick);
+    }
+    function jumpTo(target) { cancelAnimationFrame(raf); goal = null; Object.assign(view, fit(target)); }
+    const wholeDay = () => animateTo({ start: 0, span: DAY });
+    function reveal(p) {
+      const margin = view.span * 0.12;
+      if (p.t < view.start + margin || p.t > view.start + view.span - margin) {
+        animateTo({ start: p.t - view.span / 2, span: view.span });
+      }
+    }
+
+    // --- editing --------------------------------------------------------------
+
+    // Dragging keeps the order: a point stops short of its neighbours.
+    function moveTo(p, t) {
+      const ns = sorted(); const i = ns.indexOf(p); const len = ns.length;
+      if (len > 1) {
+        const prev = i > 0 ? ns[i - 1].t : ns[len - 1].t - DAY;
+        const next = i < len - 1 ? ns[i + 1].t : ns[0].t + DAY;
+        t = clamp(t, prev + NEIGHBOUR_GAP, next - NEIGHBOUR_GAP);
+      }
+      p.t = wrap(t);
+    }
+    // Typing a time may jump past neighbours, as long as the slot is free.
+    function retime(p, t) {
+      t = wrap(t);
+      if (points.some((q) => q !== p && Math.abs(q.t - t) < NEIGHBOUR_GAP)) return false;
+      p.t = t;
+      return true;
+    }
+    function setStrength(p, v) { if (p.mode !== 'normal') p.v = clamp(v, 0, 1); }
+    function setMode(p, mode) {
+      if (p.mode === 'normal' && mode !== 'normal' && p.v === 0) p.v = 0.6;
+      p.mode = mode;
+      if (mode === 'normal') p.v = 0;
+    }
+    function select(id) { sel = id; reveal(selPoint()); }
+    function step(dir) {
+      const ns = sorted();
+      select(ns[(selIndex() + dir + ns.length) % ns.length].id);
+      render();
+    }
+    function addPoint(t) {
+      t = wrap(Math.round(t / 5) * 5);
+      if (points.some((p) => Math.abs(p.t - t) < NEIGHBOUR_GAP)) return;
+      const at = sample(points, t);
+      const p = { id: `point-${Date.now().toString(36)}`, t, v: Math.round(at.v * 20) / 20, mode: at.mode, glide: at.point.glide };
+      if (p.mode === 'normal') p.v = 0;
+      points.push(p);
+      sel = p.id;
+      born = p.id;
+      commit();
+    }
+    function removeSelected() {
+      if (points.length < 2) return;
+      const i = selIndex();
+      const [gone] = points.splice(i, 1);
+      sel = sorted()[Math.max(0, i - 1) % points.length].id;
+      commit();
+      if (onRemove) onRemove(toConfig(gone), describe(gone.mode, gone.v));
+    }
+
+    // --- pointer --------------------------------------------------------------
+
+    let lastUp = null;
+    const local = (e) => { const r = graph.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const onLine = (q) => q.y > PAD_TOP - 8 && Math.abs(yOf(sample(points, tOf(q.x)).v) - q.y) < 12;
+    const hoverAt = (x, add) => ({ t: clamp(Math.round(tOf(x) / 5) * 5, 0, DAY - 1), add });
+
+    graph.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('.zoom-out') || !points.length) return;
+      graph.focus({ preventScroll: true, focusVisible: false });
+      const q = local(e);
+      const cluster = e.target.closest('.g-cluster');
+      if (cluster) {
+        const ids = cluster.dataset.ids.split(' ');
+        const ts = points.filter((p) => ids.includes(p.id)).map((p) => p.t);
+        const span = clamp((Math.max(...ts) - Math.min(...ts)) * 4, MIN_SPAN, DAY);
+        animateTo({ start: (Math.min(...ts) + Math.max(...ts)) / 2 - span / 2, span });
+        return;
+      }
+      graph.setPointerCapture(e.pointerId);
+      const node = e.target.closest('.g-node');
+      if (node) {
+        sel = node.dataset.id;
+        const p = selPoint();
+        drag = { kind: 'point', id: p.id, dx: q.x - xOf(p.t), dy: q.y - yOf(p.v), x: q.x, y: q.y, moved: false };
+        graph.classList.add('dragging');
+      } else {
+        drag = { kind: 'pan', x: q.x, start: view.start, moved: false, add: onLine(q) };
+      }
+      render();
+    });
+
+    graph.addEventListener('pointermove', (e) => {
+      const q = local(e);
+      if (!drag) {
+        const over = e.target.closest('.g-node, .g-cluster, .zoom-out');
+        hover = hoverAt(q.x, !over && onLine(q));
+        graph.dataset.cursor = hover.add ? 'add' : '';
+        render();
+        return;
+      }
+      if (drag.kind === 'point') {
+        if (!drag.moved && Math.hypot(q.x - drag.x, q.y - drag.y) < 3) return;
+        drag.moved = true;
+        const p = points.find((r) => r.id === drag.id);
+        const fine = e.shiftKey; // Shift drags to the minute and the percent
+        const t = tOf(q.x - drag.dx);
+        moveTo(p, fine ? Math.round(t) : Math.round(t / 5) * 5);
+        const v = vOf(q.y - drag.dy);
+        setStrength(p, fine ? Math.round(v * 100) / 100 : Math.round(v * 20) / 20);
+        commit();
+      } else {
+        if (!drag.moved && Math.abs(q.x - drag.x) < 3) return;
+        drag.moved = true;
+        graph.classList.add('panning');
+        jumpTo({ start: drag.start - ((q.x - drag.x) / W()) * view.span, span: view.span });
+        hover = null;
+      }
+      render();
+    });
+
+    function endDrag(e) {
+      const d = drag;
+      drag = null;
+      graph.classList.remove('dragging', 'panning');
+      if (e && d && d.kind === 'pan' && !d.moved) {
+        // A click on the line adds a point there; so does a double-click anywhere.
+        // Tracked by hand: every press re-renders, and dblclick wants one element twice.
+        const q = local(e);
+        const double = lastUp && e.timeStamp - lastUp.at < 350 && Math.abs(q.x - lastUp.x) < 6;
+        if (d.add || double) { addPoint(tOf(q.x)); lastUp = null; } else lastUp = { at: e.timeStamp, x: q.x };
+        hover = hoverAt(q.x, false);
+      }
+      render();
+    }
+    graph.addEventListener('pointerup', endDrag);
+    graph.addEventListener('pointercancel', () => endDrag(null));
+    graph.addEventListener('pointerleave', () => { if (!drag) { hover = null; render(); } });
+
+    // Scroll zooms around the pointer; a sideways swipe pans.
+    graph.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const base = goal || view;
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        animateTo({ start: base.start + (e.deltaX / W()) * base.span, span: base.span }, 140);
+        return;
+      }
+      const at = tOf(local(e).x);
+      const span = clamp(base.span * Math.exp(e.deltaY * 0.003), MIN_SPAN, DAY);
+      animateTo({ start: at - ((at - base.start) / base.span) * span, span }, 180);
+    }, { passive: false });
+
+    $('zoom-out').addEventListener('click', wholeDay);
+
+    // The day strip: press to zoom there, drag the window to move it.
+    let stripDrag = null;
+    strip.addEventListener('pointerdown', (e) => {
+      const r = strip.getBoundingClientRect();
+      const t = ((e.clientX - r.left) / r.width) * DAY;
+      if (view.span >= DAY - 0.5) { animateTo({ start: t - 180, span: 360 }); return; }
+      const inside = t >= view.start && t <= view.start + view.span;
+      if (!inside) animateTo({ start: t - view.span / 2, span: view.span }, 220);
+      stripDrag = { x: e.clientX, start: inside ? view.start : t - view.span / 2, w: r.width };
+      strip.setPointerCapture(e.pointerId);
+    });
+    strip.addEventListener('pointermove', (e) => {
+      if (!stripDrag || Math.abs(e.clientX - stripDrag.x) < 2) return;
+      jumpTo({ start: stripDrag.start + ((e.clientX - stripDrag.x) / stripDrag.w) * DAY, span: view.span });
+      render();
+    });
+    strip.addEventListener('pointerup', () => { stripDrag = null; });
+    strip.addEventListener('dblclick', wholeDay);
+
+    // --- keyboard ---------------------------------------------------------------
+
+    graph.addEventListener('keydown', (e) => {
+      const p = selPoint();
+      if (!p || e.ctrlKey || e.altKey || e.metaKey) return;
+      const fine = e.shiftKey;
+      let edit = true;
+      let handled = true;
+      if (e.key === 'ArrowLeft') { moveTo(p, p.t - (fine ? 1 : 5)); reveal(p); }
+      else if (e.key === 'ArrowRight') { moveTo(p, p.t + (fine ? 1 : 5)); reveal(p); }
+      else if (e.key === 'ArrowUp') setStrength(p, p.v + (fine ? 0.01 : 0.05));
+      else if (e.key === 'ArrowDown') setStrength(p, p.v - (fine ? 0.01 : 0.05));
+      else if (e.key === 'Delete' || e.key === 'Backspace') { removeSelected(); edit = false; }
+      else if (/^[1-9]$/.test(e.key) && Number(e.key) <= modes.length) setMode(p, modes[Number(e.key) - 1].id);
+      else if (e.key === 'g') p.glide = !p.glide;
+      else if (e.key === 'Tab') { step(e.shiftKey ? -1 : 1); edit = false; }
+      else if ((e.key === 'Escape' || e.key === '0') && view.span < DAY - 0.5) { wholeDay(); edit = false; }
+      else handled = false;
+      if (!handled) return;
+      e.preventDefault();
+      if (edit) commit();
+      render();
+    });
+
+    // --- the controls around the graph -----------------------------------------
+
+    $('point-modes').replaceChildren(...modes.map((m) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.role = 'radio';
+      b.dataset.mode = m.id;
+      const dot = document.createElement('span');
+      dot.className = 'mode-dot';
+      dot.dataset.mode = m.id;
+      b.append(dot, document.createTextNode(m.label));
+      b.addEventListener('click', () => { setMode(selPoint(), m.id); commit(); render(); });
+      return b;
+    }));
+    $('point-prev').addEventListener('click', () => step(-1));
+    $('point-next').addEventListener('click', () => step(1));
+
+    // Commit on blur or Enter: the field always holds a complete time, so
+    // `change` fires on the first keystroke of an edit.
+    const time = $('point-time');
+    time.addEventListener('blur', () => {
+      const p = selPoint();
+      if (p && time.value && time.value !== clock(p.t) && retime(p, minutesOf(time.value))) {
+        reveal(p);
+        commit();
+      }
+      render();
+    });
+    time.addEventListener('keydown', (e) => { if (e.key === 'Enter') time.blur(); });
+
+    $('point-hold').addEventListener('click', () => { selPoint().glide = false; commit(); render(); });
+    $('point-glide').addEventListener('click', () => { selPoint().glide = true; commit(); render(); });
+    $('point-remove').addEventListener('click', () => { removeSelected(); render(); });
+
+    range.addEventListener('pointerdown', () => { scrubbing = true; });
+    window.addEventListener('pointerup', () => { scrubbing = false; });
+    range.addEventListener('input', () => { setStrength(selPoint(), Number(range.value) / 100); commit(); render(); });
+
+    new ResizeObserver(render).observe(graph);
+
+    return {
+      // New state from main. Ignored mid-drag, and while our own edit is still
+      // on its way back, so the line never jumps under the pointer.
+      update(config, isEnabled) {
+        enabled = isEnabled;
+        const json = JSON.stringify(config);
+        if (pending) {
+          if (json === pending.json || Date.now() - pending.at > 1500) pending = null;
+          else return render();
+        }
+        if (drag && drag.kind === 'point') return render();
+        points = config.map(fromConfig);
+        if (!points.some((p) => p.id === sel)) {
+          sel = points.length ? sample(points, nowMinute()).point.id : null;
+        }
+        render();
+      },
+      // Puts a removed point back, as the toast's Undo offers.
+      restore(point) {
+        if (points.some((p) => p.id === point.id || Math.abs(p.t - minutesOf(point.time)) < NEIGHBOUR_GAP)) return;
+        const p = fromConfig(point);
+        points.push(p);
+        sel = p.id;
+        born = p.id;
+        commit();
+        reveal(p);
+        render();
+      },
+      render,
+    };
+  }
+
+  return { createEditor, drawStrip, sample, fromConfig, describe, clock, setModes, nowMinute };
+})();

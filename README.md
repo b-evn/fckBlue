@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/hero-light.png">
-  <img alt="f*ckBlue: kills blue, optionally green too. Pip, the glass mascot, glowing warm." src="docs/hero-dark.png">
+  <img alt="f*ckBlue: your screen, minus the part that keeps you up. Pip, the glass mascot, glowing red." src="docs/hero-dark.png">
 </picture>
 
 <p align="center">
@@ -37,7 +37,7 @@ silhouette, and its eyes change with the mode too.
   <img alt="The fckBlue window's three tabs: Colour, Schedule and Brightness." src="docs/window-dark.png">
 </picture>
 
-- **Schedule.** Draw time ranges on a 24-hour ribbon, and whichever range covers the current time controls the screen. Ranges can wrap past midnight, and the gaps between them leave your manual pick alone.
+- **Schedule.** Shape the day as a curve. Each point sets a mode and a strength, and after it the screen either holds or glides smoothly to the next point, wrapping past midnight. Click the line to add a point, drag it to move it, and scroll to zoom in on a busy evening. A manual pick stands until the next point.
 - **Brightness.** A slider for each monitor, laid out the way your monitors sit on the desk. It dims in software through the gamma ramp, so it also works on monitors without a backlight API. It never goes below 20%.
 - **Settings.** Graphite or Bone theme, run at login, start in the tray. On startup, your last mode and per-monitor brightness are applied before the desktop appears.
 

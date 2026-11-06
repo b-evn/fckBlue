@@ -1,63 +1,134 @@
-// Semantics for range-based scheduling. Run with: node tools/test-schedule.js
-const { resolve } = require('../src/scheduler');
+// Semantics for the curve schedule. Run with: node tools/test-schedule.js
+const { create, sample, minutesOf } = require('../src/scheduler');
 const store = require('../src/store');
 
-const mk = (h, m) => new Date(2026, 0, 1, h, m);// The worked example: 06:00-19:00 at 20%, 19:00-21:00 at 50%, 21:00-06:00 at 80%.
-const rules = [
-  { id: 'day', start: '06:00', end: '19:00', mode: 'redonly', intensity: 0.2 },
-  { id: 'eve', start: '19:00', end: '21:00', mode: 'redonly', intensity: 0.5 },
-  { id: 'night', start: '21:00', end: '06:00', mode: 'redonly', intensity: 0.8 },
-];
-
-const cases = [
-  [6, 0, 'day', 0.2],     // range start is inclusive
-  [6, 30, 'day', 0.2],
-  [18, 59, 'day', 0.2],
-  [19, 0, 'eve', 0.5],    // the handover minute belongs to the later range
-  [20, 59, 'eve', 0.5],
-  [21, 0, 'night', 0.8],  // start of the midnight wrap
-  [23, 0, 'night', 0.8],
-  [3, 0, 'night', 0.8],
-  [5, 59, 'night', 0.8],
-];
-
-for (const [h, m, id, intensity] of cases) {
-  const rule = resolve(rules, mk(h, m));
-  if (!rule || rule.id !== id || rule.intensity !== intensity) {
-    const got = rule ? rule.id + '/' + rule.intensity : 'nothing';
-    console.error(String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0')
-      + ' -> ' + got + ', wanted ' + id + '/' + intensity);
-    process.exit(1);
+let failed = false;
+function check(ok, message) {
+  if (!ok) {
+    console.error(message);
+    failed = true;
   }
-}// Gaps own nothing, so a manual pick stands until the next range begins.
-const gapped = [{ id: 'x', start: '06:00', end: '19:00', mode: 'normal', intensity: 1 }];
-if (resolve(gapped, mk(20, 0)) !== null) {
-  console.error('a gap must resolve to nothing');
-  process.exit(1);
 }
-if (resolve(gapped, mk(12, 0)).mode !== 'normal') {
-  console.error('inside the one range must resolve');
-  process.exit(1);
-}// start === end degenerates to all-day coverage.
-const allday = [{ id: 'all', start: '09:00', end: '09:00', mode: 'noblue', intensity: 1 }];
-const gotAll = resolve(allday, mk(4, 0));
-if (!gotAll || gotAll.mode !== 'noblue') {
-  console.error('start === end should read as all day');
-  process.exit(1);
-}// Configs from the point-based scheduler migrate to the ranges they implied.
-const migrated = store.sanitize({
+const at = (time) => minutesOf(time);
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+
+// The worked example: Normal by day, No blue gliding into Red only, B&W late.
+const points = [
+  { id: 'day', time: '07:00', mode: 'normal', intensity: 0, glide: false },
+  { id: 'warm', time: '19:00', mode: 'noblue', intensity: 0.3, glide: true },
+  { id: 'red', time: '21:00', mode: 'redonly', intensity: 0.7, glide: false },
+  { id: 'late', time: '01:00', mode: 'mono', intensity: 0.8, glide: false },
+];
+
+const holds = [
+  ['07:00', 'day', 'normal'],   // a point's own minute is inclusive
+  ['18:59', 'day', 'normal'],
+  ['21:00', 'red', 'redonly'],  // the handover minute belongs to the later point
+  ['23:30', 'red', 'redonly'],
+  ['00:59', 'red', 'redonly'],  // owns the screen across midnight
+  ['01:00', 'late', 'mono'],
+  ['06:59', 'late', 'mono'],
+];
+for (const [time, id, mode] of holds) {
+  const s = sample(points, at(time));
+  check(s.point.id === id && s.mode === mode && !s.gliding, `${time} -> ${s.point.id}/${s.mode}, wanted ${id}/${mode}`);
+}
+
+// A glide eases: flat at both ends, halfway at the midpoint.
+const g0 = sample(points, at('19:00'));
+const gMid = sample(points, at('20:00'));
+const gLate = sample(points, at('20:59') + 0.99);
+check(g0.gliding && near(g0.intensity, 0.3), `glide start: ${g0.intensity}`);
+check(near(gMid.intensity, 0.5), `glide midpoint: ${gMid.intensity}`);
+check(gLate.intensity > 0.69 && gLate.intensity < 0.7, `glide end: ${gLate.intensity}`);
+check(sample(points, at('19:15')).intensity < 0.32, 'the curve eases out of the first point');
+
+// Between two filters the mode hands over halfway; into or out of Normal the
+// filter keeps its mode, since strength 0 already is Normal.
+check(sample(points, at('19:59')).mode === 'noblue' && sample(points, at('20:01')).mode === 'redonly', 'mode hands over halfway');
+const fadeOut = [
+  { id: 'a', time: '06:00', mode: 'redonly', intensity: 1, glide: true },
+  { id: 'b', time: '08:00', mode: 'normal', intensity: 0, glide: true },
+];
+check(sample(fadeOut, at('07:50')).mode === 'redonly', 'gliding into Normal keeps the filter');
+check(sample(fadeOut, at('09:00')).mode === 'redonly', 'gliding out of Normal takes the next filter');
+check(near(sample(fadeOut, at('08:00')).intensity, 0), 'out of Normal starts from nothing');
+
+// A single point owns the whole day, glide or not.
+const lone = [{ id: 'x', time: '09:00', mode: 'noblue', intensity: 0.4, glide: true }];
+check(sample(lone, at('04:00')).point.id === 'x' && near(sample(lone, at('04:00')).intensity, 0.4), 'a lone point is the whole day');
+
+// --- driving, manual picks and edits -------------------------------------
+
+function harness(start) {
+  let clock = new Date(2026, 0, 1, ...start.split(':').map(Number));
+  const config = { schedule: { enabled: true, points } };
+  const applied = [];
+  const timer = create({ getConfig: () => config, onApply: (s) => applied.push(s), now: () => clock });
+  return {
+    timer, applied, config,
+    go(time) { clock = new Date(2026, 0, 1, ...time.split(':').map(Number)); timer.poke(); },
+  };
+}
+
+const h = harness('19:30');
+h.timer.start();
+check(h.applied.length === 1 && h.applied[0].point.id === 'warm', 'start takes the screen');
+h.go('19:45');
+check(h.applied.length === 2, 'a glide keeps moving the screen');
+h.timer.manual();
+h.go('20:00');
+check(h.applied.length === 2, 'a manual pick stops the glide');
+h.timer.refresh();
+check(h.applied.length === 2, 'an edit never yanks a manual pick');
+h.go('21:00');
+check(h.applied.length === 3 && h.applied[2].point.id === 'red', 'the next point takes the screen back');
+h.timer.refresh();
+check(h.applied.length === 4, 'edits apply live while the schedule drives');
+h.go('22:00');
+check(h.applied.length === 4, 'a held point does not re-apply');
+h.timer.manual();
+h.timer.refresh({ fire: true });
+check(h.applied.length === 5, 'switching the schedule on takes the screen');
+h.timer.stop();
+
+// --- migration ------------------------------------------------------------
+
+// Ranges: each start becomes a held point, and an end nothing picks up hands
+// the screen back to Normal.
+const fromRanges = store.sanitize({
   schedule: {
     enabled: true,
     rules: [
-      { id: 'a', time: '21:00', mode: 'redonly', intensity: 1 },
-      { id: 'b', time: '07:00', mode: 'normal', intensity: 1 },
+      { id: 'eve', start: '19:00', end: '21:00', mode: 'noblue', intensity: 0.5 },
+      { id: 'night', start: '21:00', end: '06:00', mode: 'redonly', intensity: 0.8 },
     ],
   },
-});
-const [b, a] = migrated.schedule.rules; // sorted by start time
-if (b.start !== '07:00' || b.end !== '21:00' || a.start !== '21:00' || a.end !== '07:00') {
-  console.error('point migration wrong: ' + JSON.stringify(migrated.schedule.rules));
-  process.exit(1);
-}
+}).schedule;
+const ranged = fromRanges.points.map((p) => `${p.time} ${p.mode} ${p.intensity}`).join(', ');
+check(fromRanges.enabled && ranged === '06:00 normal 0, 19:00 noblue 0.5, 21:00 redonly 0.8', `range migration: ${ranged}`);
 
-console.log('schedule ranges: all checks passed');
+// The older point rules were already points.
+const fromPoints = store.sanitize({
+  schedule: { rules: [{ id: 'a', time: '21:00', mode: 'redonly', intensity: 1 }, { id: 'b', time: '07:00', mode: 'normal', intensity: 1 }] },
+}).schedule.points;
+check(fromPoints.length === 2 && fromPoints[0].time === '07:00' && fromPoints[0].intensity === 0, 'point-rule migration');
+
+// Garbage is dropped, duplicates keep the first, and nothing usable means the defaults, off.
+const cleaned = store.sanitize({
+  schedule: {
+    enabled: true,
+    points: [
+      { id: 'a', time: '08:00', mode: 'noblue', intensity: 3, glide: 'yes' },
+      { id: 'b', time: '08:00', mode: 'mono', intensity: 1 },
+      { id: 'c', time: '25:00', mode: 'mono', intensity: 1 },
+      { id: 'd', time: '09:00', mode: 'sepia', intensity: 1 },
+    ],
+  },
+}).schedule;
+check(cleaned.points.length === 1 && cleaned.points[0].intensity === 1 && cleaned.points[0].glide === false, `sanitize: ${JSON.stringify(cleaned.points)}`);
+const empty = store.sanitize({ schedule: { enabled: true, points: [] } }).schedule;
+check(!empty.enabled && empty.points.length === store.DEFAULTS.schedule.points.length, 'an empty curve falls back to the defaults, off');
+
+if (failed) process.exit(1);
+console.log('schedule curve: all checks passed');

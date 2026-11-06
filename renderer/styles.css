@@ -22,6 +22,12 @@
   --amber: #FF7A1A;
   --gold: #FFC233;
   --lime: #9BE15D;
+  /* The schedule curve's line per mode: a solid each, since a stroke cannot
+     carry the spectrum the mode dots use. */
+  --m-normal: var(--text);
+  --m-noblue: #FF9A2E;
+  --m-redonly: #FF2D2D;
+  --m-mono: #BDB5AC;
   --spectrum: linear-gradient(90deg, #FF2D2D 0%, #FF7A1A 36%, #FFC233 68%, #9BE15D 100%);
 
   --font-ui: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -49,6 +55,9 @@
   --sheen: rgba(255, 255, 255, 0.7);
   --thumb: #1A1714;
   --thumb-ring: rgba(26, 23, 20, 0.1);
+  --m-noblue: #F07A10;
+  --m-redonly: #F02222;
+  --m-mono: #6E655D;
 }
 
 /* The mode's colour, as a solid for dots and glows and as a fill for tracks.
@@ -354,10 +363,10 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
   border-radius: 3px;
   background: var(--sunken);
   box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
 }
-.peek-ribbon .segment { border-radius: 3px; }
 .peek-ribbon[data-off] { opacity: 0.4; }
-.peek-ribbon .ribbon-now { top: -3px; bottom: -3px; border-radius: 1px; }
+.peek-ribbon svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 .peek-chevron { width: 12px; height: 12px; fill: none; stroke: var(--faint); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -430,185 +439,37 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 .switch input:focus-visible + .switch-track { outline: 2px solid var(--line-strong); outline-offset: 2px; }
 .switch input:disabled + .switch-track { opacity: 0.4; }
 
-/* schedule: the day as a ribbon -------------------------------------------- */
+/* schedule: the day as a curve --------------------------------------------- */
 
-.ribbon {
-  position: relative;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  background:
-    repeating-linear-gradient(90deg, transparent 0, transparent calc(100% / 24 - 1px), var(--line) calc(100% / 24 - 1px), var(--line) calc(100% / 24)),
-    var(--sunken);
-  box-shadow: inset 0 0 0 1px var(--line);
-  overflow: hidden;
-  transition: opacity 200ms ease;
-}
-.ribbon[data-off] { opacity: 0.45; }
-.ribbon-track { position: absolute; inset: 3px; }
+.schedule-panel { gap: 12px; }
 
-.segment {
-  position: absolute;
-  top: 0; bottom: 0;
-  border-radius: 4px;
-  opacity: var(--strength, 1);
-}
-.segment[data-mode="normal"] { background: var(--text); opacity: calc(var(--strength, 1) * 0.28); }
-.segment[data-mode="noblue"] { background: var(--spectrum); }
-.segment[data-mode="redonly"] { background: var(--red); }
-.segment[data-mode="mono"] { background: linear-gradient(90deg, #6E655D, #CFC6BA); }
-
-.ribbon-now {
-  position: absolute;
-  top: 0; bottom: 0;
-  width: 2px;
-  margin-left: -1px;
-  background: var(--text);
-  box-shadow: 0 0 0 1.5px var(--window);
-}
-
-.ribbon-scale {
-  display: flex;
-  justify-content: space-between;
-  margin-top: -10px;
-  color: var(--faint);
-  font-size: 10px;
-}
-
-.rules { display: flex; flex-direction: column; gap: 8px; }
-.rules:empty { display: none; }
-.rules[data-off] { opacity: 0.55; }
-
-.rule {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px 10px 12px 12px;
+/* The selected point's mode. */
+.modebar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 3px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--raised);
-  box-shadow: inset 0 1px 0 var(--sheen);
-  transition: border-color 160ms ease;
-}
-.rule[data-now] { border-color: var(--line-strong); }
-.rule.leaving { animation: rule-out 180ms ease forwards; }
-@keyframes rule-out { to { opacity: 0; transform: scale(0.98); } }
-.rule.arriving { animation: rule-in 260ms var(--ease); }
-@keyframes rule-in { from { opacity: 0; transform: translateY(-4px); } }
-
-.rule-top { display: flex; align-items: center; gap: 6px; }
-.rule-dash { color: var(--faint); }
-
-.rule-bottom { display: flex; align-items: center; gap: 10px; padding-right: 2px; }
-.rule-bottom .range { flex: 1; }
-.rule-value { flex: none; width: 34px; text-align: right; color: var(--muted); }
-.rule-untouched { flex: 1; color: var(--faint); font-size: 11px; }
-
-.rule-flag {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 11px;
-}
-.rule-flag[hidden] { display: none; }
-.rule-flag svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; flex: none; }
-
-.now-tag {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--text);
-  color: var(--window);
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.rule input[type="time"],
-.rule select {
-  height: 28px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
   background: var(--sunken);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
 }
-.rule input[type="time"] { width: 62px; padding: 0 4px; text-align: center; font-variant-numeric: tabular-nums; }
-.rule input[type="time"]::-webkit-calendar-picker-indicator { display: none; }
-.rule input[type="time"]::-webkit-datetime-edit,
-.rule input[type="time"]::-webkit-datetime-edit-fields-wrapper { padding: 0; }
-.rule input[type="time"]::-webkit-datetime-edit-hour-field,
-.rule input[type="time"]::-webkit-datetime-edit-minute-field,
-.rule input[type="time"]::-webkit-datetime-edit-ampm-field { padding: 1px; border-radius: 3px; }
-.rule input[type="time"]::-webkit-datetime-edit-hour-field:focus,
-.rule input[type="time"]::-webkit-datetime-edit-minute-field:focus,
-.rule input[type="time"]::-webkit-datetime-edit-ampm-field:focus { background: var(--line-strong); color: var(--text); outline: none; }
-.rule input[type="time"]::-webkit-datetime-edit-text { color: var(--faint); padding: 0; }
-.rule input[type="time"]:hover,
-.rule select:hover { border-color: var(--line-strong); }
-.rule input[type="time"]:focus-visible,
-.rule select:focus-visible { outline: none; border-color: var(--muted); }
-
-/* Customizable select (Chromium 135+): the open list is real DOM, so it takes
-   the window's surfaces instead of the OS menu and its accent colour. */
-.rule select,
-.rule select::picker(select) { appearance: base-select; }
-.rule select {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 8px;
-  cursor: pointer;
-}
-.rule select::picker-icon {
-  content: "";
-  width: 12px; height: 12px;
-  margin-left: auto;
-  background: var(--faint);
-  -webkit-mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5L8 10.5l4-4'/%3E%3C/svg%3E") center / contain no-repeat;
-  transition: rotate 160ms ease;
-}
-.rule select:open::picker-icon { rotate: 180deg; }
-.rule select selectedcontent { display: flex; align-items: center; gap: 7px; overflow: hidden; white-space: nowrap; }
-
-.rule select::picker(select) {
-  margin-top: 4px;
-  padding: 4px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--raised);
-  color: var(--text);
-  box-shadow: 0 12px 28px var(--shadow);
-  opacity: 0;
-  transform: translateY(-3px);
-  transition: opacity 120ms ease, transform 120ms ease, overlay 120ms allow-discrete, display 120ms allow-discrete;
-}
-.rule select:open::picker(select) { opacity: 1; transform: none; }
-@starting-style { .rule select:open::picker(select) { opacity: 0; transform: translateY(-3px); } }
-
-.rule select option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
+.modebar button {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  height: 26px;
+  border: 0; border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px; font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
+  transition: color 160ms ease, background 160ms ease, box-shadow 160ms ease;
 }
-.rule select option:hover,
-.rule select option:focus-visible { outline: none; background: var(--raised-strong); color: var(--text); }
-.rule select option:checked { color: var(--text); font-weight: 500; }
-.rule select option::checkmark {
-  order: 1;
-  margin-left: auto;
-  content: "";
-  width: 11px; height: 11px;
-  background: currentColor;
-  -webkit-mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / contain no-repeat;
+.modebar button:hover { color: var(--text); }
+.modebar button[aria-checked="true"] {
+  background: var(--raised-strong); color: var(--text);
+  box-shadow: inset 0 1px 0 var(--sheen), 0 1px 2px var(--shadow);
 }
+.modebar .mode-dot { transition: transform 200ms var(--ease); }
+.modebar button[aria-checked="true"] .mode-dot { transform: scale(1.15); }
 
 .mode-dot { flex: none; width: 7px; height: 7px; border-radius: 2px; }
 .mode-dot[data-mode="normal"] { background: var(--text); opacity: 0.6; }
@@ -616,36 +477,203 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 .mode-dot[data-mode="redonly"] { background: var(--red); box-shadow: 0 0 6px rgba(255, 45, 45, 0.6); }
 .mode-dot[data-mode="mono"] { background: linear-gradient(90deg, #6E655D, #F4EEE6); }
 
-.rule-remove {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px; height: 28px;
-  border: 0; border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--faint);
-  cursor: pointer;
-}
-.rule-remove:hover { background: var(--raised-strong); color: var(--text); }
-.rule-remove svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.chart { display: flex; flex-direction: column; gap: 6px; }
 
-.button-add {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 34px;
-  border: 1px dashed var(--line-strong);
+.graph {
+  position: relative;
+  height: 180px;
   border-radius: var(--radius);
-  background: transparent;
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  transition: opacity 200ms ease;
+}
+.graph[data-cursor="add"] { cursor: copy; }
+.graph.panning, .graph.dragging { cursor: grabbing; }
+.graph:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
+/* Off still edits: dimmed, not disabled. */
+.graph[data-off], .day-strip[data-off] { opacity: 0.55; }
+.graph > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.g-grid { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
+.g-grid.major { stroke: var(--line-strong); opacity: 0.45; }
+.g-grid.floor { stroke: var(--line-strong); }
+.g-ylabel { fill: var(--faint); font-size: 9px; font-weight: 500; letter-spacing: 0.02em; }
+/* A halo in the graph's own colour keeps labels legible over any fill. */
+.g-ylabel, .g-now-label { paint-order: stroke; stroke: var(--sunken); stroke-width: 3px; stroke-linejoin: round; }
+
+.g-line { fill: none; stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
+.g-line.off { stroke-width: 1.75; stroke-dasharray: 0.5 4.5; opacity: 0.5; }
+
+.g-now { stroke: var(--text); stroke-width: 1; opacity: 0.32; shape-rendering: crispEdges; }
+.g-now-dot { fill: var(--text); stroke: var(--sunken); stroke-width: 2; }
+.g-now-label { fill: var(--muted); font-size: 9px; font-weight: 600; letter-spacing: 0.02em; }
+.g-hover { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.7; shape-rendering: crispEdges; }
+
+.g-ghost circle { fill: var(--sunken); stroke: var(--text); stroke-width: 1.25; stroke-dasharray: 2.2 2.2; }
+.g-ghost path { stroke: var(--text); stroke-width: 1.5; stroke-linecap: round; }
+
+.g-node { cursor: grab; }
+.g-node .hit { fill: transparent; }
+.g-node .dot {
+  fill: var(--c); stroke: var(--sunken); stroke-width: 2.5;
+  transition: r 180ms var(--ease), fill 240ms ease, stroke 240ms ease;
+}
+.g-node .halo {
+  fill: none; stroke: var(--c); stroke-width: 1.5; opacity: 0;
+  transition: opacity 180ms ease, r 180ms var(--ease), stroke 240ms ease;
+}
+.g-node:hover .dot,
+.g-node[data-selected] .dot { r: 6.5px; }
+.g-node[data-selected] .halo { opacity: 0.55; r: 11px; }
+.g-node[data-dragging] .dot { r: 7.5px; }
+.g-node[data-dragging] .halo { opacity: 0.25; r: 14px; }
+.g-node.normal .dot { fill: var(--sunken); stroke: var(--m-normal); stroke-width: 1.75; }
+.g-node.born .dot { animation: point-born 360ms var(--ease); }
+@keyframes point-born { 0% { r: 0; } 60% { r: 8.5px; } }
+
+.g-cluster { cursor: zoom-in; }
+.g-cluster rect { fill: var(--raised-strong); stroke: var(--line-strong); transition: stroke 160ms ease; }
+.g-cluster:hover rect { stroke: var(--text); }
+.g-cluster text { fill: var(--text); font-size: 10px; font-weight: 650; }
+
+.readout, .zoom-out, .drag-tag {
+  position: absolute;
+  display: flex; align-items: center; gap: 6px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.readout { top: 6px; left: 6px; color: var(--muted); pointer-events: none; }
+.readout i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.readout b { color: var(--text); font-weight: 650; }
+.readout em { font-style: normal; color: var(--faint); }
+.readout em::before { content: "·"; margin-right: 6px; }
+
+.zoom-out {
+  top: 6px; right: 6px;
+  gap: 5px;
+  border: 0;
+  background: var(--raised-strong);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
   color: var(--muted);
-  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+  opacity: 0; transform: translateY(-3px); pointer-events: none;
+  transition: opacity 180ms ease, transform 220ms var(--ease), color 120ms ease;
 }
-.button-add:hover { color: var(--text); border-color: var(--muted); background: var(--raised); }
-.button-add svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.zoom-out[data-shown] { opacity: 1; transform: none; pointer-events: auto; }
+.zoom-out:hover { color: var(--text); }
+.zoom-out svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+.drag-tag {
+  transform: translateX(-50%);
+  background: var(--raised-strong);
+  box-shadow: inset 0 0 0 1px var(--line-strong), 0 4px 12px var(--shadow);
+  color: var(--text);
+  font-weight: 650;
+  pointer-events: none;
+}
+.drag-tag[hidden] { display: none; }
+
+.hours { position: relative; height: 11px; color: var(--faint); font-size: 10px; }
+.hours span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+
+/* The whole day at a glance. Under the graph it carries the zoomed window and
+   moves it; on the Colour tab it is the schedule's thumbnail. */
+.day-strip {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+  transition: opacity 200ms ease;
+}
+.chart .day-strip { cursor: pointer; touch-action: none; }
+.day-strip svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.strip-now { fill: var(--text); }
+.strip-shade { fill: var(--window); opacity: 0.65; }
+.strip-view { fill: none; stroke: var(--text); stroke-width: 1.5; }
+
+/* The selected point, to the minute and the percent. */
+.point { display: flex; flex-direction: column; gap: 10px; }
+.point-row { display: flex; align-items: center; gap: 8px; }
+
+.stepper {
+  display: flex; align-items: center;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  box-shadow: inset 0 1px 0 var(--sheen);
+}
+.stepper .icon-button { width: 24px; height: 26px; border-radius: 6px; }
+.point-time {
+  width: 46px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit; font-size: 12.5px; font-weight: 650;
+  text-align: center;
+}
+.point-time::-webkit-calendar-picker-indicator { display: none; }
+.point-time::-webkit-datetime-edit,
+.point-time::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+.point-time::-webkit-datetime-edit-hour-field,
+.point-time::-webkit-datetime-edit-minute-field,
+.point-time::-webkit-datetime-edit-ampm-field { padding: 1px; border-radius: 3px; }
+.point-time::-webkit-datetime-edit-hour-field:focus,
+.point-time::-webkit-datetime-edit-minute-field:focus,
+.point-time::-webkit-datetime-edit-ampm-field:focus { background: var(--line-strong); color: var(--text); outline: none; }
+.point-time:focus-visible { outline: none; }
+
+.then { color: var(--faint); font-size: 11px; }
+
+.seg {
+  display: grid; grid-template-columns: 1fr 1fr;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+}
+.seg button {
+  display: flex; align-items: center; gap: 5px;
+  height: 22px;
+  padding: 0 8px 0 7px;
+  border: 0; border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px; font-weight: 500;
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+.seg button:hover { color: var(--text); }
+.seg button svg { width: 14px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.seg button[aria-pressed="true"] {
+  background: var(--raised-strong); color: var(--text);
+  box-shadow: inset 0 1px 0 var(--sheen), 0 1px 2px var(--shadow);
+}
+
+.point-row .point-remove { margin-left: auto; }
+.point-row .point-remove:hover { background: rgba(255, 45, 45, 0.16); color: var(--text); }
+.point-row .point-remove:disabled { opacity: 0.35; pointer-events: none; }
+
+.point-strength {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 10px;
+  transition: opacity 200ms ease;
+}
+.point-strength label { color: var(--muted); font-weight: 500; }
+.point-strength output { text-align: right; font-weight: 650; }
+.point-strength[data-off] { opacity: 0.45; }
+.point-strength .range:disabled { opacity: 1; }
 
 /* empty states: Pip, asleep, saying what to do next -------------------------- */
 

@@ -50,6 +50,7 @@ function pushState() {
     backend: filter.state.backend,
     error: filter.state.error,
     version: app.getVersion(),
+    scheduleDriving: timer ? timer.isDriving() : false,
   };
   if (win && !win.isDestroyed()) win.webContents.send('state:changed', payload);
   return payload;
@@ -198,8 +199,11 @@ function syncTray() {
 
 // Deliberate switches (tabs, tray, hotkey) and schedule handovers fade in over
 // five seconds. Dragging the intensity slider stays immediate: you are already
-// moving it by hand, so it should track the pointer one to one.
-function setMode(mode, intensity, { animate = false } = {}) {
+// moving it by hand, so it should track the pointer one to one. Anything not
+// from the schedule is a manual pick, which the schedule leaves alone until its
+// next point.
+function setMode(mode, intensity, { animate = false, bySchedule = false } = {}) {
+  if (!bySchedule && timer) timer.manual();
   const patch = {};
   if (isMode(mode)) patch.mode = mode;
   if (intensity !== undefined) patch.intensity = intensity;
@@ -214,7 +218,9 @@ function setMode(mode, intensity, { animate = false } = {}) {
 
 timer = scheduler.create({
   getConfig: store.get,
-  onRule: (rule) => setMode(rule.mode, rule.intensity, { animate: true }),
+  // Normal has no strength of its own, so it leaves the stored intensity for
+  // the next filter to pick up.
+  onApply: (at, { animate }) => setMode(at.mode, at.mode === 'normal' ? undefined : at.intensity, { animate, bySchedule: true }),
 });
 
 // --- window ---------------------------------------------------------------
@@ -336,7 +342,7 @@ function registerIpc() {
   ipcMain.handle('schedule:set', (_e, patch) => {
     const wasEnabled = store.get().schedule.enabled;
     store.save({ schedule: { ...store.get().schedule, ...patch } });
-    // Rule edits only re-arm; flipping the schedule on applies its rule now.
+    // Edits follow through while the schedule drives; flipping it on takes the screen now.
     timer.refresh({ fire: patch.enabled === true && !wasEnabled });
     syncTray();
     return pushState();

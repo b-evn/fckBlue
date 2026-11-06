@@ -53,7 +53,7 @@ const MODES = [
 ];
 
 const FONT = '"Inter Tight", "Inter", "Segoe UI Variable Display", -apple-system, "Segoe UI", system-ui, sans-serif';
-const SPECTRUM = 'linear-gradient(90deg, #FF2D2D 0%, #FF7A1A 36%, #FFC233 68%, #9BE15D 100%)';
+const RED = '#FF2D2D';
 
 function page(t, width, height, body) {
   return `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -69,12 +69,17 @@ function page(t, width, height, body) {
 function hero(t) {
   return page(t, 1280, 520, `<div class="frame" style="display:flex;align-items:center;padding:0 88px 0 40px;gap:24px">
     <div style="position:absolute;left:-120px;top:-160px;width:760px;height:760px;border-radius:50%;
-      background:radial-gradient(circle, rgba(255,90,40,0.20), rgba(255,90,40,0) 62%)"></div>
-    <div style="width:520px;height:468px;flex:none;position:relative">${pip('warm')}</div>
+      background:radial-gradient(circle, rgba(255,45,45,0.20), rgba(255,45,45,0) 62%)"></div>
+    <div style="width:520px;height:468px;flex:none;position:relative">${pip('red')}</div>
     <div style="position:relative">
-      <div style="font-size:112px;font-weight:700;letter-spacing:-5px;line-height:1">f<span style="background:${SPECTRUM};-webkit-background-clip:text;color:transparent">*</span>ckBlue</div>
-      <div style="margin-top:22px;font-size:34px;font-weight:500;letter-spacing:-0.6px;color:${t.muted}">Kills blue. Optionally green too.</div>
-      <div style="margin-top:34px;height:8px;width:440px;border-radius:4px;background:${SPECTRUM}"></div>
+      <div style="font-size:112px;font-weight:700;letter-spacing:-5px;line-height:1">f<span style="color:${RED};text-shadow:0 0 28px rgba(255,45,45,0.55)">*</span>ckBlue</div>
+      <div style="margin-top:22px;font-size:34px;font-weight:500;letter-spacing:-0.6px;line-height:1.2;color:${t.muted}">Your screen, minus the part<br>that keeps you up.</div>
+      <!-- The spectrum, short-to-long: blue is the part that's gone, green is optional, red always passes. -->
+      <div style="margin-top:34px;display:flex;gap:8px;width:440px">
+        <div style="flex:1;height:8px;border-radius:4px;border:1.5px dashed ${t.line}"></div>
+        <div style="flex:1;height:8px;border-radius:4px;background:rgba(91,209,106,0.32)"></div>
+        <div style="flex:1;height:8px;border-radius:4px;background:${RED};box-shadow:0 0 18px rgba(255,45,45,0.6)"></div>
+      </div>
       <div style="margin-top:14px;font-size:20px;color:${t.muted};letter-spacing:0.2px">A tray app for Windows that grades the whole desktop.</div>
     </div>
   </div>`);
@@ -130,9 +135,13 @@ const STATE = {
     brightness: { '\\\\.\\DISPLAY1': 0.7, '\\\\.\\DISPLAY2': 0.45 },
     schedule: {
       enabled: true,
-      rules: [
-        { id: 'day', start: '07:00', end: '19:00', mode: 'normal', intensity: 1 },
-        { id: 'night', start: '19:00', end: '07:00', mode: 'redonly', intensity: 0.85 },
+      points: [
+        { id: 'late', time: '01:30', mode: 'mono', intensity: 0.8, glide: false },
+        { id: 'dawn', time: '05:30', mode: 'noblue', intensity: 0.5, glide: true },
+        { id: 'day', time: '07:00', mode: 'normal', intensity: 0, glide: false },
+        { id: 'dusk', time: '18:30', mode: 'noblue', intensity: 0.3, glide: true },
+        { id: 'eve', time: '20:30', mode: 'noblue', intensity: 0.7, glide: true },
+        { id: 'night', time: '22:00', mode: 'redonly', intensity: 0.85, glide: false },
       ],
     },
     startup: { runAtLogin: true, startHidden: true },
@@ -147,10 +156,11 @@ const STATE = {
   backend: 'magnification',
   error: null,
   version: require(path.join(root, 'package.json')).version,
+  scheduleDriving: true,
 };
 
 // Stands in for preload.js: the renderer gets a state and a clock fixed at 22:40,
-// so the shots show the night range owning the screen.
+// so the shots show the night point owning the screen.
 const STUB = `
 const RealDate = Date;
 const fixed = new RealDate(2026, 0, 14, 22, 40).getTime();
@@ -194,7 +204,7 @@ function windows(t, shots) {
       <div style="font-size:18px;color:${t.muted}">${caption}</div></div>`;
   return page(t, 1280, 640, `<div class="frame" style="display:flex;justify-content:center;align-items:center;gap:40px">
     ${shot('colour', 'Pick a mode. Tap Pip for the next.')}
-    ${shot('schedule', 'Ranges on a 24-hour dial.')}
+    ${shot('schedule', 'A curve over the day: hold or glide.')}
     ${shot('brightness', 'Software dimming, per monitor.')}
   </div>`);
 }
