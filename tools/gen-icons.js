@@ -23,10 +23,10 @@ const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
 const defs = html.match(/<svg class="defs"[\s\S]*?<\/svg>/)[0];
 
-// The icon Pip: awake, with the warm spectrum inside - the brand at a glance.
+// The icon Pip: awake, with only red left inside - the brand at a glance.
 const ICON_PIP = `<symbol id="icon-pip" viewBox="66 90 268 268" overflow="visible">
-  <use href="#pip-l-pool-warm"/><use href="#pip-l-shadow"/><use href="#pip-l-body"/>
-  <use href="#pip-l-caustic-warm"/><use href="#pip-l-depth"/><use href="#pip-l-face-day"/>
+  <use href="#pip-l-pool-red"/><use href="#pip-l-shadow"/><use href="#pip-l-body"/>
+  <use href="#pip-l-caustic-red"/><use href="#pip-l-depth"/><use href="#pip-l-face-day"/>
   <use href="#pip-l-front"/></symbol>`;
 
 // Just Pip on a transparent background, cropped to his body so he fills the square.

@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/hero-light.png">
-  <img alt="f*ckBlue: your screen, minus the part that keeps you up. Pip, the glass mascot, glowing red." src="docs/hero-dark.png">
+  <img alt="f*ckBlue: read in red, sleep on time. Pip, the glass mascot, glowing red." src="docs/hero-dark.png">
 </picture>
 
 <p align="center">

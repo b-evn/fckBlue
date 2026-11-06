@@ -2,7 +2,7 @@
   "name": "fckblue",
   "productName": "fckBlue",
   "version": "1.4.2",
-  "description": "Minimal screen colour filter. Kills blue. Optionally green too.",
+  "description": "Minimal screen colour filter. Read in red. Sleep on time.",
   "main": "src/main.js",
   "author": "b-evn",
   "license": "MIT",

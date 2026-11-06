@@ -73,13 +73,8 @@ function hero(t) {
     <div style="width:520px;height:468px;flex:none;position:relative">${pip('red')}</div>
     <div style="position:relative">
       <div style="font-size:112px;font-weight:700;letter-spacing:-5px;line-height:1">f<span style="color:${RED};text-shadow:0 0 28px rgba(255,45,45,0.55)">*</span>ckBlue</div>
-      <div style="margin-top:22px;font-size:34px;font-weight:500;letter-spacing:-0.6px;line-height:1.2;color:${t.muted}">Your screen, minus the part<br>that keeps you up.</div>
-      <!-- The spectrum, short-to-long: blue is the part that's gone, green is optional, red always passes. -->
-      <div style="margin-top:34px;display:flex;gap:8px;width:440px">
-        <div style="flex:1;height:8px;border-radius:4px;border:1.5px dashed ${t.line}"></div>
-        <div style="flex:1;height:8px;border-radius:4px;background:rgba(91,209,106,0.32)"></div>
-        <div style="flex:1;height:8px;border-radius:4px;background:${RED};box-shadow:0 0 18px rgba(255,45,45,0.6)"></div>
-      </div>
+      <div style="margin-top:22px;font-size:34px;font-weight:500;letter-spacing:-0.6px;color:${t.muted}">Read in red. Sleep on time.</div>
+      <div style="margin-top:34px;height:8px;width:440px;border-radius:4px;background:${RED};box-shadow:0 0 18px rgba(255,45,45,0.6)"></div>
       <div style="margin-top:14px;font-size:20px;color:${t.muted};letter-spacing:0.2px">A tray app for Windows that grades the whole desktop.</div>
     </div>
   </div>`);
