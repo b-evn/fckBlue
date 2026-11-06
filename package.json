@@ -11,7 +11,9 @@
     "icons": "node tools/gen-icons.js",
     "readme-art": "node tools/gen-readme-art.js",
     "predist": "npm run icons",
-    "dist": "electron-builder --win"
+    "dist": "electron-builder --win",
+    "predist:mac": "npm run icons",
+    "dist:mac": "electron-builder --mac"
   },
   "dependencies": {
     "koffi": "^3.3.0"
@@ -30,6 +32,18 @@
     "win": {
       "target": [{ "target": "nsis", "arch": ["x64"] }],
       "icon": "build/icon.png"
+    },
+    "mac": {
+      "target": [
+        { "target": "dmg", "arch": ["arm64"] },
+        { "target": "zip", "arch": ["arm64"] }
+      ],
+      "icon": "build/icon-mac.png",
+      "category": "public.app-category.utilities",
+      "extendInfo": { "LSUIElement": true },
+      "extraResources": [
+        { "from": "tools/cli", "to": "cli", "filter": ["fckblue", "fckblue-cli.js"] }
+      ]
     },
     "nsis": {
       "oneClick": false,
