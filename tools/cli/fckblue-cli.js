@@ -26,14 +26,15 @@ const BOLD = `${ESC}[1m`;
 const RED = `${ESC}[38;5;203m`;
 const GRN = `${ESC}[38;5;108m`;
 const CYN = `${ESC}[38;5;109m`;
-const WHT = `${ESC}[38;5;252m`;
 const AMB = `${ESC}[38;5;179m`;
 
 const IW = 34;
 const IWB = IW - 2;
 
-const NAMES = { normal: 'normal', noblue: 'no blue', redonly: 'red only', mono: 'b&w' };
-const COLOURS = { normal: GRN, noblue: CYN, redonly: RED, mono: WHT };
+// No B&W on macOS: the system can only switch greyscale fully on or off.
+const MODES = ['normal', 'noblue', 'redonly'];
+const NAMES = { normal: 'normal', noblue: 'no blue', redonly: 'red only' };
+const COLOURS = { normal: GRN, noblue: CYN, redonly: RED };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const clampPct = (n) => Math.min(100, Math.max(0, n));
@@ -118,7 +119,7 @@ function render() {
     row(`schedule  ${sv}`, `${DIM}schedule${RST}  ${sc}${sv}${RST}`),
     gap(),
     border('├', '┤'),
-    row('1-4 mode   ↑↓ brightness', `${MID}1-4${RST}${DIM} mode   ↑↓ brightness${RST}`),
+    row('1-3 mode   ↑↓ brightness', `${MID}1-3${RST}${DIM} mode   ↑↓ brightness${RST}`),
     row('+/- intensity   s schedule', `${MID}+/-${RST}${DIM} intensity   ${MID}s${RST}${DIM} schedule${RST}`),
     row('w window    q quit', `${MID}w${RST}${DIM} window    ${MID}q${RST}${DIM} quit${RST}`),
     border('╰', '╯'),
@@ -128,7 +129,7 @@ function render() {
 
 async function runFlags(args) {
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('usage: fckblue [--mode normal|noblue|redonly|mono] [--intensity 0-100]');
+    console.log('usage: fckblue [--mode normal|noblue|redonly] [--intensity 0-100]');
     console.log('               [--brightness 20-100] [--schedule on|off]');
     console.log('       fckblue            this panel opens instead');
     return;
@@ -145,7 +146,7 @@ async function runFlags(args) {
 // Raw-mode keys, mapped to the same flags a script would send.
 function keyToArgs(key) {
   const s = state();
-  if (key >= '1' && key <= '4') return ['--mode', ['normal', 'noblue', 'redonly', 'mono'][Number(key) - 1]];
+  if (key >= '1' && key <= String(MODES.length)) return ['--mode', MODES[Number(key) - 1]];
   if (key === `${ESC}[A`) return ['--brightness', String(Math.min(100, brightnessPct(s) + 10))];
   if (key === `${ESC}[B`) return ['--brightness', String(Math.max(20, brightnessPct(s) - 10))];
   if (key === '+' || key === '=') return ['--intensity', String(Math.min(100, intensityPct(s) + 10))];

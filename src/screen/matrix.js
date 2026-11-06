@@ -58,10 +58,12 @@ const MODES = Object.freeze({
   mono: { id: 'mono', label: 'B&W', hint: 'Grey 50%, B&W 100%', at: monochrome },
 });
 
-const MODE_IDS = Object.keys(MODES);
+// macOS can only switch greyscale fully on or off, so B&W could never be the
+// slider it is on Windows. It is not offered there at all.
+const MODE_IDS = Object.keys(MODES).filter((id) => !(process.platform === 'darwin' && id === 'mono'));
 
 function isMode(id) {
-  return Object.prototype.hasOwnProperty.call(MODES, id);
+  return MODE_IDS.includes(id);
 }
 
 function nextMode(id) {
@@ -87,20 +89,11 @@ function gainsFor(modeId, intensity = 1) {
   return [m[0], m[6], m[12]].map((g) => Math.min(1, Math.max(0, g)));
 }
 
-// macOS splits a matrix in two: a per-channel curve its transfer tables can
-// carry, and whether to mix into grey, which only the system can do and only all
-// or nothing. Each curve is what the matrix does to a grey input on that channel,
-// which is exact once the screen is grey and exact for the per-channel modes.
-// Greyscale switches on halfway into the mix, so B&W turns grey from 25% and a
-// fade hands over at its midpoint.
+// macOS transfer tables work per channel, so each one gets the matrix's curve for
+// that channel: its gain and constant term. Every mode macOS offers is purely per
+// channel, so nothing is lost.
 function transferFor(m) {
-  const curves = [R, G, B].map((c) => ({
-    scale: m[c] + m[5 + c] + m[10 + c],
-    offset: m[20 + c],
-  }));
-  // How much of green feeds red, against what full greyscale would feed it.
-  const mix = curves[R].scale > 1e-6 ? m[5 + R] / (LUMA[G] * curves[R].scale) : 0;
-  return { curves, grey: mix >= 0.5 };
+  return [R, G, B].map((c) => ({ scale: m[c * 6], offset: m[20 + c] }));
 }
 
 module.exports = { IDENTITY, MODES, MODE_IDS, isMode, nextMode, matrixFor, gainsFor, transferFor };

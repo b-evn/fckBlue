@@ -292,9 +292,9 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 .stage-status[data-kind="scheduled"] .status-dot { background: var(--accent); box-shadow: 0 0 8px var(--accent-glow); }
 .stage-status[data-kind="override"] .status-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 
-/* colour: the four modes --------------------------------------------------- */
+/* colour: the modes (four on Windows, three on macOS) ----------------------- */
 
-.modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.modes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 
 .mode {
   display: flex;
@@ -447,7 +447,8 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 /* The selected point's mode. */
 .modebar {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: var(--radius);

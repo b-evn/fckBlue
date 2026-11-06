@@ -13,8 +13,7 @@
 // so there is still only ever one writer per display.
 //
 // macOS ('quartz'): every display's transfer table carries the per-channel grade
-// and its brightness together, and the system greyscale switch does the one
-// thing a table cannot, mixing channels into grey.
+// and its brightness together.
 //
 // Colour changes can fade: apply(config, { animate: true }) eases the matrix from
 // whatever is on screen to the new target over TRANSITION_MS. The watchdog path
@@ -67,14 +66,6 @@ function init() {
   if (MAC) {
     refreshDisplays();
     state.backend = state.displays.length ? 'quartz' : 'none';
-    // Greyscale would outlive us; the tables die with the process on their own.
-    process.on('exit', () => {
-      try {
-        displays.setGrey(false, true);
-      } catch {
-        // nothing left to do
-      }
-    });
     return state;
   }
   if (process.platform !== 'win32') {
@@ -107,8 +98,7 @@ function gainsForFrame(matrix, colourApplied) {
 }
 // The macOS frame: one table per display holds the grade and the brightness.
 function writeQuartzFrame(matrix, config, force) {
-  const { curves, grey } = transferFor(matrix);
-  displays.setGrey(grey, force);
+  const curves = transferFor(matrix);
   let ok = true;
   for (const display of state.displays) {
     const brightness = brightnessOf(config, display.key);

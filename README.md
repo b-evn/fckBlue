@@ -27,7 +27,7 @@ the intensity slider, and tapping it switches to the next mode. The tray icon (t
 menu bar icon on a Mac) is Pip's silhouette, and its eyes change with the mode too.
 
 - **Intensity** blends any mode with untouched colour, so you can run *Red only at 60%*.
-- **B&W** desaturates up to 50% (Rec. 709 luma). Past that it ramps contrast up to 24×. macOS can only switch greyscale fully on or off, so there it turns grey from 25%.
+- **B&W** desaturates up to 50% (Rec. 709 luma). Past that it ramps contrast up to 24×. Windows only: macOS can only switch greyscale fully on or off, so the Mac has the other three.
 - Mode changes **fade in over five seconds** instead of snapping.
 - `Ctrl+Alt+B` (`Control+Option+B` on a Mac) cycles modes from anywhere. `1`–`4` work inside the window.
 

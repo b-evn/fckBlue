@@ -1,14 +1,11 @@
 // Per-display transfer tables on macOS, through CoreGraphics.
 //
 // macOS has no desktop-wide colour matrix to hand a grade to, but its transfer
-// tables are full lookup tables per channel, not just gains. So a table can carry
-// the whole per-channel grade - gain, the contrast pivot B&W needs, and
-// brightness - and the only thing left over is mixing channels into grey, which
-// the system's own greyscale switch does.
+// tables are full lookup tables per channel, not just gains. So one table carries
+// both the per-channel grade and the display's brightness.
 //
 // WindowServer drops our tables when the process exits, so a crash never strands
-// a tinted screen. The greyscale switch is not like that: it outlives the
-// process, so shutdown has to turn it off explicitly.
+// a tinted screen.
 
 const koffi = require('koffi');
 const { screen } = require('electron');
@@ -24,8 +21,6 @@ function load() {
     setTable: cg.func('int32 CGSetDisplayTransferByTable(uint32 display, uint32 size, float *red, float *green, float *blue)'),
     getTable: cg.func('int32 CGGetDisplayTransferByTable(uint32 display, uint32 capacity, _Out_ float *red, _Out_ float *green, _Out_ float *blue, _Out_ uint32 *count)'),
     restore: cg.func('void CGDisplayRestoreColorSyncSettings()'),
-    forceToGray: cg.func('void CGDisplayForceToGray(bool on)'),
-    usesForceToGray: cg.func('bool CGDisplayUsesForceToGray()'),
   };
   return api;
 }
@@ -84,16 +79,8 @@ function matches(key, curves, brightness) {
   return true;
 }
 
-// Greyscale covers every display at once; there is no per-display switch.
-function setGrey(on, force) {
-  const { forceToGray, usesForceToGray } = load();
-  if (force || usesForceToGray() !== on) forceToGray(on);
-}
-
 function reset() {
-  const { restore } = load();
-  setGrey(false, true);
-  restore();
+  load().restore();
 }
 
-module.exports = { list, apply, matches, setGrey, reset, buildTable };
+module.exports = { list, apply, matches, reset, buildTable };
