@@ -1,0 +1,41 @@
+#!/bin/sh
+# fckBlue console entry for macOS. Runs the TUI on the app's own binary, which
+# applies flags against the running app or draws the control panel. Link it onto
+# your PATH from inside the app:
+#   ln -s /Applications/fckBlue.app/Contents/Resources/cli/fckblue /usr/local/bin/fckblue
+
+# Follow the link back to the real file, so the TUI next to it is found.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+here=$(cd "$(dirname "$self")" && pwd)
+
+# Inside fckBlue.app this is .../Contents/Resources/cli; from a checkout, the
+# installed app is looked for in the usual places.
+case $here in
+  */Contents/Resources/cli) app=${here%/Contents/Resources/cli} ;;
+  *)
+    app=
+    for candidate in "$FCKBLUE_APP" /Applications/fckBlue.app "$HOME/Applications/fckBlue.app"; do
+      if [ -n "$candidate" ] && [ -x "$candidate/Contents/MacOS/fckBlue" ]; then
+        app=$candidate
+        break
+      fi
+    done
+    ;;
+esac
+
+if [ -n "$app" ]; then
+  FCKBLUE_APP=$app FCKBLUE_EXE="$app/Contents/MacOS/fckBlue" ELECTRON_RUN_AS_NODE=1 \
+    exec "$app/Contents/MacOS/fckBlue" "$here/fckblue-cli.js" "$@"
+fi
+if command -v node >/dev/null 2>&1; then
+  exec node "$here/fckblue-cli.js" "$@"
+fi
+echo "fckBlue.app not found in /Applications or ~/Applications" >&2
+exit 1

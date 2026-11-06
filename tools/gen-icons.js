@@ -44,6 +44,29 @@ function trayGlyph(mood) {
   </svg>`;
 }
 
+// The menu bar glyph: the same silhouette with room around it, so it sits at the
+// height of the system's own icons. Only its alpha counts, because macOS tints a
+// template image to the bar; the Template suffix is what tells it to.
+function macTrayGlyph(mood) {
+  return `<svg viewBox="0 0 24 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+    <rect x="3" y="3" width="18" height="18" rx="5.5" fill="#000000" mask="url(#glyph-${mood})"/>
+  </svg>`;
+}
+
+// macOS draws app icons on its rounded-square grid and boxes in anything that
+// does not fill it, so the Mac icon puts Pip on a graphite tile of the window's
+// own colours: 824 of 1024, inset 100, as Apple's template has it.
+function macIcon() {
+  return `<svg viewBox="0 0 1024 1024" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+    <defs>${ICON_PIP}
+      <linearGradient id="mac-tile" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#2A2521"/><stop offset="1" stop-color="#161412"/>
+      </linearGradient></defs>
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#mac-tile)"/>
+    <use href="#icon-pip" x="212" y="200" width="600" height="600"/>
+  </svg>`;
+}
+
 // Drawn at four times the size and scaled down, so small sizes keep clean edges.
 // One offscreen window does every icon: spawning a renderer per icon is slower
 // and, under some sandboxes, fails after the first.
@@ -79,9 +102,14 @@ app.whenReady().then(async () => {
   fs.writeFileSync(path.join(root, 'build', 'icon.png'), icon); // electron-builder
   fs.writeFileSync(path.join(root, 'src', 'assets', 'icon.png'), icon); // window icon, ships in the asar
 
+  // electron-builder makes the .icns from this, and wants at least 512.
+  fs.writeFileSync(path.join(root, 'build', 'icon-mac.png'), await rasterize(macIcon(), 1024));
+
   for (const mood of ['day', 'warm', 'red', 'mono']) {
     fs.writeFileSync(path.join(root, 'src', 'assets', `tray-${mood}.png`), await rasterize(trayGlyph(mood), 32));
     fs.writeFileSync(path.join(root, 'src', 'assets', `tray-${mood}@2x.png`), await rasterize(trayGlyph(mood), 64));
+    fs.writeFileSync(path.join(root, 'src', 'assets', `tray-mac-${mood}Template.png`), await rasterize(macTrayGlyph(mood), 18));
+    fs.writeFileSync(path.join(root, 'src', 'assets', `tray-mac-${mood}Template@2x.png`), await rasterize(macTrayGlyph(mood), 36));
   }
 
   canvas.destroy();

@@ -2,9 +2,24 @@ const api = window.fckBlue;
 
 // Applied before the first IPC round trip, so a light-theme user never sees the
 // dark default paint first. Main passes the stored theme in the query string.
-const initialTheme = new URLSearchParams(location.search).get('theme');
+const query = new URLSearchParams(location.search);
+const initialTheme = query.get('theme');
 if (initialTheme === 'light' || initialTheme === 'dark') {
   document.documentElement.dataset.theme = initialTheme;
+}
+
+// Pip lives in the tray on Windows and in the menu bar on macOS, where windows
+// of a menu-bar app have nowhere to minimise to.
+const MAC = query.get('platform') === 'darwin';
+const TRAY = MAC ? 'menu bar' : 'tray';
+if (MAC) {
+  document.documentElement.dataset.platform = 'mac';
+  for (const node of document.querySelectorAll('[data-tray-text]')) {
+    node.textContent = node.textContent.replace('tray', TRAY);
+  }
+  const close = document.getElementById('close');
+  close.dataset.tip = `Close to ${TRAY}`;
+  close.setAttribute('aria-label', close.dataset.tip);
 }
 
 // Pip wears the mode: clear and wide awake, warm, red and drowsy, grey and asleep.
@@ -401,11 +416,11 @@ function renderSettings() {
   el.runAtLogin.checked = runAtLogin;
   el.startHidden.checked = startHidden;
   // Starting in the tray is a login-launch argument, so it means nothing until
-  // Windows is the one starting fckBlue.
+  // the OS is the one starting fckBlue.
   el.startHidden.disabled = !runAtLogin;
   el.startHiddenRow.toggleAttribute('data-disabled', !runAtLogin);
   el.startHiddenSub.textContent = runAtLogin
-    ? 'No window at login, just Pip in the tray'
+    ? `No window at login, just Pip in the ${TRAY}`
     : 'Applies once Run at login is on';
 
   el.version.textContent = state.version ? `v${state.version}` : '';

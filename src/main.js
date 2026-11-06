@@ -1,3 +1,5 @@
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const {
   app, BrowserWindow, Menu, Tray, ipcMain, globalShortcut, nativeImage, powerMonitor, screen, shell,
@@ -8,6 +10,8 @@ const { MODES, MODE_IDS, isMode, nextMode } = require('./screen/matrix');
 const store = require('./store');
 const scheduler = require('./scheduler');
 const net = require('net');
+
+const MAC = process.platform === 'darwin';
 
 const MODE_LIST = MODE_IDS.map((id) => ({
   id, label: MODES[id].label, hint: MODES[id].hint,
@@ -109,10 +113,24 @@ function parsePercent(text) {
 // The terminal CLI hands commands to this named pipe instead of spawning a
 // second Electron process, which is the difference between seconds of browser
 // boot and a near-instant apply. The second-instance handoff stays as the
-// fallback for invoking the exe directly.
+// fallback for invoking the exe directly. macOS has no named pipes, so there it
+// is a Unix socket next to config.json, where tools/cli/fckblue-cli.js looks.
 const PIPE_SEP = String.fromCharCode(92);
 const PIPE_PATH = PIPE_SEP + PIPE_SEP + '.' + PIPE_SEP + 'pipe' + PIPE_SEP + 'fckblue-cli';
 let cliServer = null;
+
+function cliPipePath() {
+  if (!MAC) return PIPE_PATH;
+  const socket = path.join(app.getPath('userData'), 'cli.sock');
+  // A socket left by a crashed run blocks listen. We hold the single-instance
+  // lock, so nobody else can be serving it.
+  try {
+    fs.unlinkSync(socket);
+  } catch {
+    /* none left over */
+  }
+  return socket;
+}
 
 function startCliPipe() {
   if (cliServer) return;
@@ -148,7 +166,7 @@ function startCliPipe() {
   server.on('error', () => {
     /* another instance holds the pipe; the single-instance lock makes this rare */
   });
-  server.listen(PIPE_PATH);
+  server.listen(cliPipePath());
   cliServer = server;
 }
 
@@ -184,9 +202,12 @@ function applyCliArgs(argv) {
   }
 }
 
+// The menu bar wants template images: macOS tints them to the bar itself, and
+// the eyes stay cut out, so the mood still reads.
 function trayImage(mode) {
   const mood = MOODS[mode] || 'day';
-  return nativeImage.createFromPath(path.join(__dirname, 'assets', `tray-${mood}.png`));
+  const file = MAC ? `tray-mac-${mood}Template.png` : `tray-${mood}.png`;
+  return nativeImage.createFromPath(path.join(__dirname, 'assets', file));
 }
 
 function syncTray() {
@@ -225,7 +246,7 @@ timer = scheduler.create({
 
 // --- window ---------------------------------------------------------------
 
-function createWindow() {
+function createWindow(trayBounds) {
   win = new BrowserWindow({
     width: WINDOW_WIDTH,
     height: WINDOW_HEIGHT,
@@ -249,11 +270,11 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), {
     // The renderer applies the theme before its first IPC round trip, killing the
     // dark-default flash for light-theme users.
-    query: { theme: store.get().theme },
+    query: { theme: store.get().theme, platform: process.platform },
   });
 
   win.once('ready-to-show', () => {
-    if (!startedHidden) win.show();
+    if (!startedHidden) showWindow(trayBounds);
   });
 
   // Closing parks the app in the tray; the filter is the point, not the window.
@@ -269,22 +290,51 @@ function createWindow() {
   });
 }
 
-function toggleWindow() {
+// On macOS a click on Pip drops the window down from the menu bar, kept on the
+// display that click was on. Other ways in leave it where it was.
+function placeUnderTray(icon) {
+  if (!MAC || !icon || !icon.width) return;
+  const { workArea } = screen.getDisplayMatching(icon);
+  const [width] = win.getSize();
+  const x = Math.round(icon.x + icon.width / 2 - width / 2);
+  win.setPosition(
+    Math.min(Math.max(x, workArea.x + 8), workArea.x + workArea.width - width - 8),
+    workArea.y + 6,
+  );
+}
+
+function showWindow(trayBounds) {
+  placeUnderTray(trayBounds);
+  win.show();
+  // macOS can still nudge a window it had not shown yet, so place it once more.
+  placeUnderTray(trayBounds);
+  // A menu-bar app is never the active app until it asks to be, and macOS may
+  // still say no when the ask did not come from a click, so the window is also
+  // put in front on its own.
+  if (MAC) {
+    app.focus({ steal: true });
+    win.moveTop();
+  }
+  win.focus();
+}
+
+function toggleWindow(trayBounds) {
   if (!win || win.isDestroyed()) {
     startedHidden = false; // asked for on purpose, so do not honour --hidden again
-    createWindow();
+    createWindow(trayBounds);
     return;
   }
   if (win.isVisible() && win.isFocused()) return win.hide();
-  win.show();
-  win.focus();
+  showWindow(trayBounds);
 }
 
 // --- tray -----------------------------------------------------------------
 
+let trayMenu = null;
+
 function buildTrayMenu() {
   const { mode, schedule } = store.get();
-  tray.setContextMenu(Menu.buildFromTemplate([
+  trayMenu = Menu.buildFromTemplate([
     { label: 'fckBlue', enabled: false },
     { type: 'separator' },
     ...MODE_LIST.map((m) => ({
@@ -304,23 +354,79 @@ function buildTrayMenu() {
         pushState();
       },
     },
-    { label: 'Open fckBlue', click: toggleWindow },
+    { label: 'Open fckBlue', click: () => toggleWindow() },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
-  ]));
+  ]);
+  // A macOS menu attached to the icon would swallow the left click, so there
+  // the click opens the window and the menu is a right click away.
+  if (!MAC) tray.setContextMenu(trayMenu);
 }
 
 function createTray() {
   tray = new Tray(trayImage(store.get().mode));
-  tray.on('click', toggleWindow);
+  // The click usually says where the icon is; when it does not, ask the tray.
+  tray.on('click', (_event, bounds) => toggleWindow(bounds && bounds.width ? bounds : tray.getBounds()));
+  if (MAC) tray.on('right-click', () => tray.popUpContextMenu(trayMenu));
   syncTray();
 }
 
 // --- startup --------------------------------------------------------------
 
+// macOS login items cannot carry arguments, and --hidden is the whole point of
+// starting in the menu bar, so there a LaunchAgent runs fckBlue at login. It is
+// rewritten only when it changes: every write makes macOS announce a new
+// background item.
+const LAUNCH_AGENT = path.join(os.homedir(), 'Library', 'LaunchAgents', 'dev.fckblue.app.plist');
+
+function launchAgentPlist(args) {
+  const xml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.fckblue.app</string>
+  <key>ProgramArguments</key>
+  <array>
+${args.map((a) => `    <string>${xml(a)}</string>`).join('\n')}
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+</dict>
+</plist>
+`;
+}
+
+function applyLaunchAgent(runAtLogin, args) {
+  try {
+    if (!runAtLogin) {
+      fs.rmSync(LAUNCH_AGENT, { force: true });
+      return;
+    }
+    // Unpackaged, execPath is Electron itself, so it needs to be told what to run.
+    const program = app.isPackaged ? [process.execPath] : [process.execPath, app.getAppPath()];
+    const plist = launchAgentPlist([...program, ...args]);
+    let existing = null;
+    try {
+      existing = fs.readFileSync(LAUNCH_AGENT, 'utf8');
+    } catch {
+      /* not there yet */
+    }
+    if (existing === plist) return;
+    fs.mkdirSync(path.dirname(LAUNCH_AGENT), { recursive: true });
+    fs.writeFileSync(LAUNCH_AGENT, plist);
+  } catch (err) {
+    console.error('f*ckBlue: could not update the login item', err);
+  }
+}
+
 function applyLoginItem() {
   const { runAtLogin, startHidden } = store.get().startup;
   const args = startHidden ? ['--hidden'] : [];
+  if (MAC) return applyLaunchAgent(runAtLogin, args);
   app.setLoginItemSettings(app.isPackaged
     ? { openAtLogin: runAtLogin, name: 'f*ckBlue', args }
     // Unpackaged, execPath is electron.exe, so it needs to be told what to run.
@@ -395,7 +501,19 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     toggleWindow();
   });
 
+  // Opening fckBlue again from Finder or Spotlight while it runs lands here on
+  // macOS, not in second-instance.
+  app.on('activate', () => {
+    if (!booted) return;
+    startedHidden = false;
+    if (!win || win.isDestroyed()) createWindow();
+    else showWindow();
+  });
+
   app.whenReady().then(() => {
+    // A menu-bar app: Pip in the menu bar, no Dock icon. The packaged app says so
+    // in its Info.plist; this covers npm start.
+    if (MAC && app.dock) app.dock.hide();
     store.load();
     filter.init();
     registerIpc();
