@@ -213,7 +213,9 @@ app.whenReady().then(async () => {
     check(colour === 'rgb(236, 116, 88)', `book: text is written in the ink at night (${colour})`);
     check(await js(`window.bad === undefined && !document.querySelector('.book script, .book style, .book [onclick]')`), 'book: no script, style or event attribute of the publisher survives');
     const toc = await js(`[...document.querySelectorAll('#contents-list .label')].map((x) => x.textContent).join(' / ')`);
-    check(toc === 'Dusk / The Harbour / Boats / Morning', `book: contents from its navigation (${toc})`);
+    check(toc === 'Dusk / The Harbour / Boats / Chapter III', `book: contents from its navigation, tidied (${toc})`);
+    const note = await js(`[...document.querySelectorAll('#contents-list .note')].map((x) => x.textContent).join(' / ')`);
+    check(note === 'The light came back.', `book: a caption run into a chapter sits under it (${note})`);
     await js(`document.getElementById('container').scrollTop = document.querySelector('#ch-1').offsetTop`);
     await sleep(1500);
     const kinds = await js(`[...document.querySelectorAll('.book img')].map((i) => i.className).join(',')`);

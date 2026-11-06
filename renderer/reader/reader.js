@@ -7,6 +7,7 @@
 import * as pdfjsLib from '/node_modules/pdfjs-dist/build/pdf.mjs';
 import { createDarkener, darkenFilter, LOOKS, DEFAULT_LOOK } from './dark.js';
 import { openBook } from './book.js';
+import { tidyTitle } from './titles.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 const { EventBus, PDFViewer, PDFLinkService, PDFFindController, LinkTarget } = await import('/node_modules/pdfjs-dist/web/pdf_viewer.mjs');
@@ -356,13 +357,25 @@ function setContents(items) {
     button.dataset.level = String(item.level);
     button.style.setProperty('--level', String(item.level));
     button.dataset.index = String(i);
+    // A numbered division reads "Chapter II", with what else it said under it.
+    const { title, note } = tidyTitle(item.title);
+    const text = document.createElement('span');
+    text.className = 'text';
     const label = document.createElement('span');
     label.className = 'label';
-    label.textContent = item.title;
+    label.textContent = title;
+    text.append(label);
+    if (note) {
+      const small = document.createElement('span');
+      small.className = 'note';
+      small.textContent = note;
+      text.append(small);
+    }
+    button.title = note ? `${title}\n${note}` : title;
     const where = document.createElement('span');
     where.className = 'where';
     where.textContent = item.label;
-    button.append(label, where);
+    button.append(text, where);
     button.addEventListener('click', () => {
       item.go();
       // Where the sheet covers the pages, it steps aside once you have chosen.

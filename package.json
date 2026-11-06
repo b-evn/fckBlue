@@ -14,7 +14,7 @@
     "dist": "electron-builder --win",
     "predist:mac": "npm run icons",
     "dist:mac": "electron-builder --mac",
-    "test": "node tools/test-schedule.js && node tools/test-night.js && node tools/test-appearance.js && node --no-warnings tools/test-classifier.mjs && electron tools/test-reader.js"
+    "test": "node tools/test-schedule.js && node tools/test-night.js && node tools/test-appearance.js && node --no-warnings tools/test-classifier.mjs && node --no-warnings tools/test-titles.mjs && electron tools/test-reader.js"
   },
   "dependencies": {
     "fflate": "0.8.3",

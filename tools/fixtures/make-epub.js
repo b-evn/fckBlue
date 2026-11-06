@@ -1,5 +1,5 @@
 // A small EPUB with the cases the Night Reader has to get right: chapters and
-// their contents page, a photo, a diagram on white, a link from one chapter
+// their contents page (one entry with a caption run into it), a photo, a diagram on white, a link from one chapter
 // into another, and a word to find in all three.
 const zlib = require('zlib');
 const { zipSync, strToU8 } = require('fflate');
@@ -79,7 +79,7 @@ function epub() {
     'OEBPS/nav.xhtml': strToU8(page('Contents', `<nav epub:type="toc"><ol>
 <li><a href="text/ch1.xhtml">Dusk</a></li>
 <li><a href="text/ch2.xhtml">The Harbour</a><ol><li><a href="text/ch2.xhtml#boats">Boats</a></li></ol></li>
-<li><a href="text/ch3.xhtml">Morning</a></li></ol></nav>`)),
+<li><a href="text/ch3.xhtml">The light came back. CHAPTER III.</a></li></ol></nav>`)),
     'OEBPS/text/ch1.xhtml': strToU8(page('Dusk', `<h1>Dusk</h1>${paragraph(30)}<p onclick="window.bad = true">A link <a href="ch3.xhtml#end">to the end</a>.</p>`)),
     'OEBPS/text/ch2.xhtml': strToU8(page('The Harbour', `<h1>The Harbour</h1>${paragraph(10)}<img src="../images/photo.png" alt="Boats at dusk"/><h2 id="boats">Boats</h2>${paragraph(20)}`)),
     'OEBPS/text/ch3.xhtml': strToU8(page('Morning', `<h1>Morning</h1><img src="../images/diagram.png" alt="A plan"/>${paragraph(30)}<p id="end">The end.</p>`)),
