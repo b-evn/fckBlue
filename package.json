@@ -13,7 +13,8 @@
     "predist": "npm run icons",
     "dist": "electron-builder --win",
     "predist:mac": "npm run icons",
-    "dist:mac": "electron-builder --mac"
+    "dist:mac": "electron-builder --mac",
+    "test": "node tools/test-schedule.js"
   },
   "dependencies": {
     "koffi": "^3.3.0"

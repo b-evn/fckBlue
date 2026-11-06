@@ -1,6 +1,8 @@
 // The schedule as a curve of filter strength over the day. Each point carries a
 // mode; after it the strength holds until the next point or glides there on an
-// eased curve. Normal is no filter, so its points sit on the floor.
+// eased curve. Normal is no filter, so its points sit on the floor. Brightness
+// rides along on the same holds and glides, drawn as a dashed line that rises
+// as the screen dims.
 //
 // The editor keeps its own copy of the points so drags track the pointer one to
 // one, and hands every change to onChange. Sampling matches src/scheduler.js,
@@ -13,6 +15,7 @@ const Curve = (() => {
   const PAD_BOTTOM = 10;
   const CLUSTER_PX = 14; // points closer than a fingertip fold into a count
   const MIN_SPAN = 60; // the closest zoom: one hour across the graph
+  const MIN_BRIGHTNESS = 0.2; // matches src/store.js
   const NEIGHBOUR_GAP = 5; // minutes; points never share or swap a slot
 
   let labels = {};
@@ -25,7 +28,11 @@ const Curve = (() => {
   const smooth = (f) => f * f * (3 - 2 * f);
   const pct = (v) => `${Math.round(v * 100)}%`;
   const label = (mode) => labels[mode] || mode;
-  const describe = (mode, v) => (mode === 'normal' ? label('normal') : `${label(mode)} ${pct(v)}`);
+  // Brightness only gets a word when it is doing something.
+  const describe = (mode, v, b = 1) => {
+    const colour = mode === 'normal' ? label('normal') : `${label(mode)} ${pct(v)}`;
+    return b < 0.995 ? `${colour} · ${pct(b)} bright` : colour;
+  };
   const nowMinute = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 
   function el(tag, attrs, parent) {
@@ -39,9 +46,13 @@ const Curve = (() => {
     labels = Object.fromEntries(modes.map((m) => [m.id, m.label]));
   }
 
-  // Points as the editor holds them: minutes and a 0-1 strength.
-  const fromConfig = (p) => ({ id: p.id, t: minutesOf(p.time), v: p.intensity, mode: p.mode, glide: p.glide });
-  const toConfig = (p) => ({ id: p.id, time: clock(p.t), mode: p.mode, intensity: Math.round(p.v * 100) / 100, glide: p.glide });
+  // Points as the editor holds them: minutes, a 0-1 strength and a brightness.
+  const fromConfig = (p) => ({
+    id: p.id, t: minutesOf(p.time), v: p.intensity, b: typeof p.brightness === 'number' ? p.brightness : 1, mode: p.mode, glide: p.glide,
+  });
+  const toConfig = (p) => ({
+    id: p.id, time: clock(p.t), mode: p.mode, intensity: Math.round(p.v * 100) / 100, brightness: Math.round(p.b * 100) / 100, glide: p.glide,
+  });
 
   // What the curve says at minute t. Gliding into or out of Normal keeps the
   // other mode throughout; between two filters the mode hands over halfway.
@@ -52,7 +63,7 @@ const Curve = (() => {
     for (let k = 0; k < ns.length; k++) if (ns[k].t <= t) i = k;
     const a = ns[i];
     const b = ns[(i + 1) % ns.length];
-    if (!a.glide || ns.length < 2) return { v: a.v, mode: a.mode, point: a, next: b };
+    if (!a.glide || ns.length < 2) return { v: a.v, b: a.b, mode: a.mode, point: a, next: b };
     let span = b.t - a.t; if (span <= 0) span += DAY;
     let into = t - a.t; if (into < 0) into += DAY;
     const f = smooth(Math.min(1, into / span));
@@ -60,7 +71,7 @@ const Curve = (() => {
     if (a.mode === 'normal') mode = b.mode;
     else if (b.mode === 'normal') mode = a.mode;
     else mode = f < 0.5 ? a.mode : b.mode;
-    return { v: a.v + (b.v - a.v) * f, mode, point: a, next: b, gliding: true };
+    return { v: a.v + (b.v - a.v) * f, b: a.b + (b.b - a.b) * f, mode, point: a, next: b, gliding: true };
   }
 
   // The whole day as a strip of five-minute slots, each in its mode's colour
@@ -95,6 +106,7 @@ const Curve = (() => {
     const stripSvg = $('day-strip-svg');
     const tag = $('drag-tag');
     const range = $('point-intensity');
+    const brightRange = $('point-brightness');
 
     let points = [];
     let sel = null;
@@ -103,7 +115,7 @@ const Curve = (() => {
     let hover = null; // { t, add } while the pointer is over the graph
     let born = null;
     let drag = null;
-    let scrubbing = false;
+    let scrubbing = false; // the strength or brightness slider, by hand
     // Edits sent but not yet echoed back. Older state arriving meanwhile is
     // ignored, so a slow round trip never snaps a point back mid-drag.
     let pending = null;
@@ -113,6 +125,9 @@ const Curve = (() => {
     const xOf = (t) => ((t - view.start) / view.span) * W();
     const tOf = (x) => view.start + (x / W()) * view.span;
     const yOf = (v) => PAD_TOP + (1 - v) * (H() - PAD_TOP - PAD_BOTTOM);
+    // The dim line shares the strength scale: full brightness on the floor, the
+    // 20% floor at the top. More night is up, for both lines.
+    const dimOf = (b) => (1 - b) / (1 - MIN_BRIGHTNESS);
     const vOf = (y) => 1 - (y - PAD_TOP) / (H() - PAD_TOP - PAD_BOTTOM);
     const sorted = () => points.sort((a, b) => a.t - b.t);
     const selIndex = () => points.findIndex((p) => p.id === sel);
@@ -134,7 +149,7 @@ const Curve = (() => {
     }
     const blendDefs = el('g', {}, defs);
     const layer = {};
-    for (const name of ['grid', 'fill', 'line', 'now', 'hover', 'nodes', 'clusters', 'labels', 'selected']) {
+    for (const name of ['grid', 'fill', 'dim', 'line', 'now', 'hover', 'nodes', 'clusters', 'labels', 'selected']) {
       layer[name] = el('g', {}, svg);
     }
     const nodeEls = new Map();
@@ -215,6 +230,24 @@ const Curve = (() => {
         }
         el('path', { class: tint === 'normal' ? 'g-line off' : 'g-line', d: line, style: `stroke: ${stroke}` }, layer.line);
       }
+
+      // The dim, sampled across the view. Flat runs at full brightness are left
+      // out, so a schedule that never dims draws nothing at all.
+      layer.dim.textContent = '';
+      let run = [];
+      const flush = () => {
+        if (run.length > 1) el('path', { class: 'g-dim', d: `M${run.join(' L')}` }, layer.dim);
+        run = [];
+      };
+      const stepPx = 2;
+      for (let x = 0; x <= w + stepPx; x += stepPx) {
+        const d = dimOf(sample(points, tOf(Math.min(x, w))).b);
+        if (d < 0.001) { flush(); continue; }
+        // A hold steps straight up at its point, as the strength line does.
+        if (!run.length && x > 0) run.push(`${(x - stepPx).toFixed(1)} ${yOf(0).toFixed(1)}`);
+        run.push(`${Math.min(x, w).toFixed(1)} ${yOf(d).toFixed(1)}`);
+      }
+      flush();
 
       // Now: a quiet line and a dot riding the curve.
       layer.now.textContent = '';
@@ -323,7 +356,7 @@ const Curve = (() => {
         const b = document.createElement('b');
         b.textContent = clock(hover.t);
         const span = document.createElement('span');
-        span.textContent = describe(at.mode, at.v);
+        span.textContent = describe(at.mode, at.v, at.b);
         readout.append(b, span);
         if (hover.add) {
           const em = document.createElement('em');
@@ -336,7 +369,7 @@ const Curve = (() => {
         const b = document.createElement('b');
         b.textContent = clock(p.t);
         const span = document.createElement('span');
-        span.textContent = describe(p.mode, p.v);
+        span.textContent = describe(p.mode, p.v, p.b);
         readout.replaceChildren(dot, b, span);
       }
       $('zoom-out').toggleAttribute('data-shown', view.span < DAY - 0.5);
@@ -355,6 +388,10 @@ const Curve = (() => {
       range.style.setProperty('--pct', `${off ? 0 : Math.round(p.v * 100)}%`);
       $('point-intensity-value').textContent = off ? 'Off' : pct(p.v);
       $('point-strength').toggleAttribute('data-off', off);
+
+      if (!scrubbing) brightRange.value = String(Math.round(p.b * 100));
+      brightRange.style.setProperty('--pct', `${((p.b - MIN_BRIGHTNESS) / (1 - MIN_BRIGHTNESS)) * 100}%`);
+      $('point-brightness-value').textContent = pct(p.b);
 
       graph.toggleAttribute('data-off', !enabled);
       strip.toggleAttribute('data-off', !enabled);
@@ -415,6 +452,7 @@ const Curve = (() => {
       return true;
     }
     function setStrength(p, v) { if (p.mode !== 'normal') p.v = clamp(v, 0, 1); }
+    function setBrightness(p, b) { p.b = clamp(b, MIN_BRIGHTNESS, 1); }
     function setMode(p, mode) {
       if (p.mode === 'normal' && mode !== 'normal' && p.v === 0) p.v = 0.6;
       p.mode = mode;
@@ -430,7 +468,9 @@ const Curve = (() => {
       t = wrap(Math.round(t / 5) * 5);
       if (points.some((p) => Math.abs(p.t - t) < NEIGHBOUR_GAP)) return;
       const at = sample(points, t);
-      const p = { id: `point-${Date.now().toString(36)}`, t, v: Math.round(at.v * 20) / 20, mode: at.mode, glide: at.point.glide };
+      const p = {
+        id: `point-${Date.now().toString(36)}`, t, v: Math.round(at.v * 20) / 20, b: Math.round(at.b * 20) / 20, mode: at.mode, glide: at.point.glide,
+      };
       if (p.mode === 'normal') p.v = 0;
       points.push(p);
       sel = p.id;
@@ -443,7 +483,7 @@ const Curve = (() => {
       const [gone] = points.splice(i, 1);
       sel = sorted()[Math.max(0, i - 1) % points.length].id;
       commit();
-      if (onRemove) onRemove(toConfig(gone), describe(gone.mode, gone.v));
+      if (onRemove) onRemove(toConfig(gone), describe(gone.mode, gone.v, gone.b));
     }
 
     // --- pointer --------------------------------------------------------------
@@ -617,9 +657,10 @@ const Curve = (() => {
     $('point-glide').addEventListener('click', () => { selPoint().glide = true; commit(); render(); });
     $('point-remove').addEventListener('click', () => { removeSelected(); render(); });
 
-    range.addEventListener('pointerdown', () => { scrubbing = true; });
+    for (const slider of [range, brightRange]) slider.addEventListener('pointerdown', () => { scrubbing = true; });
     window.addEventListener('pointerup', () => { scrubbing = false; });
     range.addEventListener('input', () => { setStrength(selPoint(), Number(range.value) / 100); commit(); render(); });
+    brightRange.addEventListener('input', () => { setBrightness(selPoint(), Number(brightRange.value) / 100); commit(); render(); });
 
     new ResizeObserver(render).observe(graph);
 

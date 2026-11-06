@@ -6,6 +6,10 @@
 // A manual pick stands until the next point: the schedule only takes the screen
 // back when a different point begins, and a glide in progress stops moving the
 // screen once you have overridden it.
+//
+// Brightness rides the same curve but answers to nobody's mode pick: picking a
+// colour by hand is not asking for a brighter screen, so the dim keeps
+// following the schedule for as long as it is on.
 
 const TICK_MS = 15000;
 const DAY = 24 * 60;
@@ -21,9 +25,9 @@ function smooth(f) {
 }
 
 // What the curve says at `minute` (fractional minutes are fine): the owning
-// point, the next one, and the mode and strength to show. Gliding into or out of
-// Normal keeps the other mode throughout, since its strength fading to 0 already
-// is Normal; between two filters the mode hands over halfway.
+// point, the next one, and the mode, strength and brightness to show. Gliding
+// into or out of Normal keeps the other mode throughout, since its strength
+// fading to 0 already is Normal; between two filters the mode hands over halfway.
 function sample(points, minute) {
   if (!points.length) return null;
   const sorted = [...points].sort((a, b) => minutesOf(a.time) - minutesOf(b.time));
@@ -32,8 +36,9 @@ function sample(points, minute) {
   for (let i = 0; i < sorted.length; i++) if (minutesOf(sorted[i].time) <= t) index = i;
   const point = sorted[index];
   const next = sorted[(index + 1) % sorted.length];
+  const brightnessOf = (p) => (typeof p.brightness === 'number' ? p.brightness : 1);
   if (!point.glide || sorted.length < 2) {
-    return { point, next, mode: point.mode, intensity: point.intensity, gliding: false };
+    return { point, next, mode: point.mode, intensity: point.intensity, brightness: brightnessOf(point), gliding: false };
   }
   let span = minutesOf(next.time) - minutesOf(point.time);
   if (span <= 0) span += DAY;
@@ -41,11 +46,12 @@ function sample(points, minute) {
   if (into < 0) into += DAY;
   const f = smooth(Math.min(1, into / span));
   const intensity = point.intensity + (next.intensity - point.intensity) * f;
+  const brightness = brightnessOf(point) + (brightnessOf(next) - brightnessOf(point)) * f;
   let mode;
   if (point.mode === 'normal') mode = next.mode;
   else if (next.mode === 'normal') mode = point.mode;
   else mode = f < 0.5 ? point.mode : next.mode;
-  return { point, next, mode, intensity, gliding: true };
+  return { point, next, mode, intensity, brightness, gliding: true };
 }
 
 function minuteOfDay(now = new Date()) {
@@ -56,16 +62,26 @@ function resolve(points, now = new Date()) {
   return sample(points, minuteOfDay(now));
 }
 
-function create({ getConfig, onApply, now = () => new Date() }) {
+function create({ getConfig, onApply, onDim = () => {}, now = () => new Date() }) {
   let timer = null;
   let lastPointId = null;
   // True while the screen shows what the schedule put there; a manual pick
   // clears it until the next point takes over.
   let driving = false;
+  // The dim on screen, moved on each tick rather than read live, so a hold
+  // handing over is one faded step instead of a snap the watchdog stumbles on.
+  let dim = null;
 
   function current() {
     const { schedule } = getConfig();
     return schedule.enabled ? resolve(schedule.points, now()) : null;
+  }
+
+  function followDim(at) {
+    const next = at ? at.brightness : 1;
+    if (dim !== null && Math.abs(next - dim) < 1e-4) return;
+    dim = next;
+    onDim(dim);
   }
 
   function apply(at, animate) {
@@ -75,6 +91,7 @@ function create({ getConfig, onApply, now = () => new Date() }) {
 
   function tick(force = false) {
     const at = current();
+    followDim(at);
     if (!at) {
       lastPointId = null;
       driving = false;
@@ -103,6 +120,7 @@ function create({ getConfig, onApply, now = () => new Date() }) {
     // regardless, because switching the schedule on IS asking it to drive.
     refresh({ fire = false } = {}) {
       const at = current();
+      followDim(at);
       lastPointId = at ? at.point.id : null;
       if (!at) driving = false;
       else if (fire || driving) apply(at, true);
@@ -112,6 +130,14 @@ function create({ getConfig, onApply, now = () => new Date() }) {
       driving = false;
     },
     isDriving: () => driving && !!current(),
+    // What every display's brightness is multiplied by right now.
+    dim() {
+      if (dim === null) {
+        const at = current();
+        dim = at ? at.brightness : 1;
+      }
+      return dim;
+    },
     poke: () => tick(false),
   };
 }

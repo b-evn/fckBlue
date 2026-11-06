@@ -31,6 +31,10 @@ menu bar icon on a Mac) is Pip's silhouette, and its eyes change with the mode t
 - Mode changes **fade in over five seconds** instead of snapping.
 - `Ctrl+Alt+B` (`Control+Option+B` on a Mac) cycles modes from anywhere. `1`–`4` work inside the window.
 
+## Reading at night
+
+- **Brightness rides the curve.** Each schedule point has a brightness as well as a strength, held or glided the same way, and it multiplies each display's own setting. It keeps following the schedule even after you pick a colour by hand.
+
 ## The window
 
 <picture>
@@ -67,6 +71,7 @@ npm run dist       # NSIS installer in dist/
 npm run dist:mac   # .dmg and .zip for Apple silicon in dist/
 npm run icons      # redraw app + tray icons from Pip's SVG
 npm run readme-art # redraw the pictures in this README
+npm test           # the schedule checks
 ```
 
 <p align="center">

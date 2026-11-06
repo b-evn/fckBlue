@@ -55,13 +55,19 @@ function pushState() {
     error: filter.state.error,
     version: app.getVersion(),
     scheduleDriving: timer ? timer.isDriving() : false,
+    scheduleDim: timer ? timer.dim() : 1,
   };
   if (win && !win.isDestroyed()) win.webContents.send('state:changed', payload);
   return payload;
 }
 
+// The stored config plus what only exists at runtime: the schedule's dim.
+function frameConfig() {
+  return { ...store.get(), dim: timer.dim() };
+}
+
 function applyCurrent({ animate = false } = {}) {
-  filter.apply(store.get(), { animate });
+  filter.apply(frameConfig(), { animate });
 }
 
 function settle() {
@@ -242,6 +248,12 @@ timer = scheduler.create({
   // Normal has no strength of its own, so it leaves the stored intensity for
   // the next filter to pick up.
   onApply: (at, { animate }) => setMode(at.mode, at.mode === 'normal' ? undefined : at.intensity, { animate, bySchedule: true }),
+  // A held point dims in one five-second fade; a glide moves in steps too small to see.
+  onDim: () => {
+    if (!booted) return;
+    applyCurrent({ animate: true });
+    pushState();
+  },
 });
 
 // --- window ---------------------------------------------------------------
@@ -548,8 +560,8 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     // While settling it writes every tick, because the readback can miss a reset.
     settleUntil = Date.now() + SETTLE_MS;
     watchdog = setInterval(() => {
-      if (Date.now() < settleUntil) filter.reassert(store.get());
-      else filter.sync(store.get());
+      if (Date.now() < settleUntil) filter.reassert(frameConfig());
+      else filter.sync(frameConfig());
     }, WATCHDOG_MS);
 
     powerMonitor.on('resume', settle);

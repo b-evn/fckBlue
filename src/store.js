@@ -14,10 +14,12 @@ const DEFAULTS = {
   brightness: {},
   schedule: {
     enabled: false,
+    // The evening glides down in brightness as well as up in strength, so by
+    // night the screen is red and dimmer than you left it.
     points: [
-      { id: 'morning', time: '07:00', mode: 'normal', intensity: 0, glide: false },
-      { id: 'evening', time: '20:00', mode: 'noblue', intensity: 0.5, glide: true },
-      { id: 'night', time: '22:00', mode: 'redonly', intensity: 1, glide: false },
+      { id: 'morning', time: '07:00', mode: 'normal', intensity: 0, brightness: 1, glide: false },
+      { id: 'evening', time: '20:00', mode: 'noblue', intensity: 0.5, brightness: 1, glide: true },
+      { id: 'night', time: '22:00', mode: 'redonly', intensity: 1, brightness: 0.6, glide: false },
     ],
   },
   startup: { runAtLogin: false, startHidden: true },
@@ -49,14 +51,17 @@ const MAX_POINTS = 96;
 
 // A point owns the screen from its time until the next point. Normal has no
 // strength, so its intensity is pinned to 0, which is also where the curve
-// draws it.
+// draws it. Brightness is a share of every display's own, and any mode can
+// dim, Normal included. Points from before it existed leave the screen alone.
 function sanitizePoint(raw, index) {
   if (!raw || typeof raw !== 'object' || !isMode(raw.mode) || !TIME.test(raw.time)) return null;
+  const brightness = Number(raw.brightness);
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : `point-${index}-${Date.now()}`,
     time: raw.time,
     mode: raw.mode,
     intensity: raw.mode === 'normal' ? 0 : clamp01(raw.intensity, 1),
+    brightness: Number.isFinite(brightness) ? Math.min(1, Math.max(MIN_BRIGHTNESS, brightness)) : 1,
     glide: raw.glide === true,
   };
 }

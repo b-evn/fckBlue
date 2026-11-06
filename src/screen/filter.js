@@ -15,12 +15,14 @@
 // macOS ('quartz'): every display's transfer table carries the per-channel grade
 // and its brightness together.
 //
-// Colour changes can fade: apply(config, { animate: true }) eases the matrix from
-// whatever is on screen to the new target over TRANSITION_MS. The watchdog path
-// (sync) re-asserts the frame currently on screen, so it can never cut a fade
-// short by jumping straight to the target.
+// Colour changes can fade: apply(config, { animate: true }) eases the frame from
+// whatever is on screen to the new target over TRANSITION_MS. A frame is the
+// colour matrix plus the schedule's dim, which multiplies every display's own
+// brightness. The watchdog path (sync) re-asserts the frame currently on screen,
+// so it can never cut a fade short by jumping straight to the target.
 
-const { matrixFor, transferFor } = require('./matrix');
+const { matrixFor, gainsFor, transferFor } = require('./matrix');
+const { MIN_BRIGHTNESS } = require('../store');
 
 const MAC = process.platform === 'darwin';
 const displays = require(MAC ? './displays-mac' : './displays-win');
@@ -36,7 +38,7 @@ const state = {
   displays: [],
 };
 let mag = null;
-// The fade in flight, if any. current is the matrix actually on screen right
+// The fade in flight, if any. current is the frame actually on screen right
 // now, interpolated or final. liveConfig is the newest config seen, so a fade
 // frame always carries the current per-display brightness.
 let anim = null;
@@ -83,25 +85,33 @@ function init() {
   }
   return state;
 }
-function brightnessOf(config, key) {
+// A display's own brightness times the schedule's dim, never below the floor
+// the Brightness tab promises.
+function brightnessOf(config, key, dim) {
   const value = config.brightness ? config.brightness[key] : undefined;
-  return typeof value === 'number' ? value : 1;
+  const own = typeof value === 'number' ? value : 1;
+  return dim < 1 ? Math.max(MIN_BRIGHTNESS, own * dim) : own;
 }
-function clamp01(v) {
-  return Math.min(1, Math.max(0, v));
+// What a config asks the screen to show: the grade, the gains the gamma stage
+// would carry if the colour effect fails mid-session, and the schedule's dim.
+function frameFor(config) {
+  return {
+    matrix: matrixFor(config.mode, config.intensity),
+    gains: gainsFor(config.mode, config.intensity),
+    dim: typeof config.dim === 'number' ? config.dim : 1,
+  };
 }
 // Gains the gamma stage should carry for this frame: neutral when the
-// Magnification API took the grade, the matrix diagonal when it did not.
-function gainsForFrame(matrix, colourApplied) {
-  if (colourApplied) return NEUTRAL;
-  return [matrix[0], matrix[6], matrix[12]].map(clamp01);
+// Magnification API took the grade, the plain grade when it did not.
+function gainsForFrame(frame, colourApplied) {
+  return colourApplied ? NEUTRAL : frame.gains;
 }
 // The macOS frame: one table per display holds the grade and the brightness.
-function writeQuartzFrame(matrix, config, force) {
-  const curves = transferFor(matrix);
+function writeQuartzFrame(frame, config, force) {
+  const curves = transferFor(frame.matrix);
   let ok = true;
   for (const display of state.displays) {
-    const brightness = brightnessOf(config, display.key);
+    const brightness = brightnessOf(config, display.key, frame.dim);
     if (force || !displays.matches(display.key, curves, brightness)) {
       ok = displays.apply(display.key, curves, brightness) && ok;
     }
@@ -110,28 +120,37 @@ function writeQuartzFrame(matrix, config, force) {
 }
 // Writes one frame of colour plus the per-display ramps around it. This is the
 // only place that talks to the screen.
-function writeFrame(matrix, config, opts) {
+function writeFrame(frame, config, opts) {
   const force = !opts || opts.force !== false;
-  if (state.backend === 'quartz') return writeQuartzFrame(matrix, config, force);
+  if (state.backend === 'quartz') return writeQuartzFrame(frame, config, force);
   let colourOk = false;
   if (state.backend === 'magnification' && mag) {
-    colourOk = mag.setEffect(new Float32Array(matrix));
+    colourOk = mag.setEffect(new Float32Array(frame.matrix));
   }
-  const gains = gainsForFrame(matrix, colourOk);
+  const gains = gainsForFrame(frame, colourOk);
   let gammaOk = true;
   for (const display of state.displays) {
-    const brightness = brightnessOf(config, display.key);
+    const brightness = brightnessOf(config, display.key, frame.dim);
     if (force || !displays.matches(display.key, gains, brightness)) {
       gammaOk = displays.apply(display.key, gains, brightness) && gammaOk;
     }
   }
   return colourOk || gammaOk;
 }
-function sameMatrix(a, b) {
-  for (let i = 0; i < a.length; i++) {
-    if (Math.abs(a[i] - b[i]) > 1e-9) return false;
+function sameFrame(a, b) {
+  if (Math.abs(a.dim - b.dim) > 1e-9) return false;
+  for (let i = 0; i < a.matrix.length; i++) {
+    if (Math.abs(a.matrix[i] - b.matrix[i]) > 1e-9) return false;
   }
   return true;
+}
+// Everything in a frame blends linearly.
+function blend(a, b, k) {
+  return {
+    matrix: a.matrix.map((v, i) => v + (b.matrix[i] - v) * k),
+    gains: a.gains.map((v, i) => v + (b.gains[i] - v) * k),
+    dim: a.dim + (b.dim - a.dim) * k,
+  };
 }
 // Ease in and out, so a handover reads as a deliberate fade rather than a ramp.
 function ease(t) {
@@ -146,19 +165,15 @@ function stopFade() {
 function fadeTick() {
   if (!anim) return;
   const t = Math.min(1, (Date.now() - anim.start) / TRANSITION_MS);
-  const k = ease(t);
-  current = anim.from.map((v, i) => v + (anim.to[i] - v) * k);
+  current = t >= 1 ? anim.to : blend(anim.from, anim.to, ease(t));
   writeFrame(current, liveConfig, { force: false });
-  if (t >= 1) {
-    current = anim.to.slice();
-    stopFade();
-  }
+  if (t >= 1) stopFade();
 }
 function startFade(from, to) {
   stopFade();
   anim = {
-    from: from.slice(),
-    to: to.slice(),
+    from,
+    to,
     start: Date.now(),
     timer: setInterval(fadeTick, FADE_TICK_MS),
   };
@@ -170,25 +185,23 @@ function apply(config, opts) {
   const animate = !!(opts && opts.animate);
   const force = !opts || opts.force !== false;
   liveConfig = config;
-  const target = matrixFor(config.mode, config.intensity);
-  state.applied = { modeId: config.mode, intensity: config.intensity };  // Already fading: head for the newest target from wherever we are. Any genuine
-  // colour change retargets the fade, animate flag or not, so a slider move made
+  const target = frameFor(config);
+  state.applied = { modeId: config.mode, intensity: config.intensity, dim: target.dim };
+  // Already fading: head for the newest target from wherever we are. Any genuine
+  // change retargets the fade, animate flag or not, so a slider move made
   // mid-fade is heard instead of being flattened by the next tick.
   if (anim) {
-    if (!sameMatrix(anim.to, target)) {
-      anim.from = current.slice();
-      anim.to = target.slice();
-      anim.start = Date.now();
-    }
+    if (!sameFrame(anim.to, target)) startFade(current, target);
     return true;
-  }  // A fade needs something already on screen to fade from. At startup there is
+  }
+  // A fade needs something already on screen to fade from. At startup there is
   // nothing, so the first apply lands instantly.
-  if (animate && state.backend !== 'none' && current && !sameMatrix(current, target)) {
+  if (animate && state.backend !== 'none' && current && !sameFrame(current, target)) {
     startFade(current, target);
     return true;
   }
   stopFade();
-  current = target.slice();
+  current = target;
   return writeFrame(current, config, { force });
 }
 // The watchdog path: re-assert whatever frame belongs on screen. Mid-fade that is
@@ -210,7 +223,7 @@ function reassert(config) {
 function reset() {
   stopFade();
   const neutral = matrixFor('normal', 1);
-  current = neutral.slice();
+  current = frameFor({ mode: 'normal', intensity: 1 });
   if (MAC) {
     displays.reset();
     return;
@@ -244,4 +257,6 @@ function shutdown() {
     }
     mag = null;
   }
-}module.exports = { init, apply, sync, reassert, reset, shutdown, refreshDisplays, state, TRANSITION_MS };
+}
+
+module.exports = { init, apply, sync, reassert, reset, shutdown, refreshDisplays, state, TRANSITION_MS };

@@ -229,10 +229,10 @@ function renderPeek() {
     label = 'Schedule off';
     value = 'Modes stay where you put them';
   } else {
-    const { next, single, mode, v } = scheduleNow();
+    const { next, single, mode, v, b } = scheduleNow();
     value = single
-      ? `${Curve.describe(mode, v)} all day`
-      : `${Curve.describe(next.mode, next.v)} at ${Curve.clock(next.t)}`;
+      ? `${Curve.describe(mode, v, b)} all day`
+      : `${Curve.describe(next.mode, next.v, next.b)} at ${Curve.clock(next.t)}`;
   }
   el.peekLabel.textContent = label;
   el.peekValue.textContent = value;
@@ -255,10 +255,10 @@ function renderSchedule() {
   let sub;
   if (!schedule.enabled) sub = 'Off. Modes stay where you put them';
   else {
-    const { next, single, mode, v } = scheduleNow();
+    const { next, single, mode, v, b } = scheduleNow();
     if (!state.scheduleDriving) sub = single ? 'Set by hand' : `Set by hand until ${Curve.clock(next.t)}`;
-    else if (single) sub = `${Curve.describe(mode, v)} all day`;
-    else sub = `${Curve.describe(mode, v)} now · ${Curve.describe(next.mode, next.v)} at ${Curve.clock(next.t)}`;
+    else if (single) sub = `${Curve.describe(mode, v, b)} all day`;
+    else sub = `${Curve.describe(mode, v, b)} now · ${Curve.describe(next.mode, next.v, next.b)} at ${Curve.clock(next.t)}`;
   }
   el.scheduleSub.textContent = sub;
   curve.update(schedule.points, schedule.enabled);
@@ -282,13 +282,21 @@ function setBrightness(key, pct) {
   }
 }
 
+// The schedule's dim, when the schedule is on and dimming at all.
+function scheduleDim() {
+  return state && state.config.schedule.enabled && state.scheduleDim < 0.995 ? state.scheduleDim : 1;
+}
+
+// The slider holds the display's own brightness; the desk shows what it is
+// actually lit at, the schedule's dim included.
 function paintDisplayRow(row, pct) {
   const slider = row.querySelector('.range');
   slider.value = String(pct);
   slider.style.setProperty('--pct', `${trackPercent(pct, minBrightnessPercent(), 100)}%`);
   row.querySelector('output').textContent = `${pct}%`;
   const screen = el.desk.querySelector(`[data-key="${CSS.escape(row.dataset.key)}"]`);
-  if (screen) screen.style.setProperty('--lit', String(0.08 + 0.32 * (pct / 100)));
+  const lit = Math.max(minBrightnessPercent(), pct * scheduleDim()) / 100;
+  if (screen) screen.style.setProperty('--lit', String(0.08 + 0.32 * lit));
 }
 
 function buildDisplayRow(display) {
@@ -388,9 +396,13 @@ function renderBrightness() {
   }
 
   el.displaysEmpty.hidden = displays.length > 0;
-  el.displayCount.textContent = displays.length > 1
-    ? `${displays.length} displays, as they sit on your desk`
-    : displays.length === 1 ? 'One display' : '';
+  const dim = scheduleDim();
+  if (dim < 1 && displays.length) el.displayCount.textContent = `The schedule has ${displays.length > 1 ? 'them' : 'it'} at ${percent(dim)}% of this`;
+  else {
+    el.displayCount.textContent = displays.length > 1
+      ? `${displays.length} displays, as they sit on your desk`
+      : displays.length === 1 ? 'One display' : '';
+  }
   el.brightnessFloor.textContent = `${minBrightnessPercent()}%`;
   el.linkDisplays.hidden = displays.length < 2;
   el.linkDisplays.setAttribute('aria-pressed', String(linked));
@@ -493,6 +505,8 @@ function hideToast() {
 
 function render(next) {
   state = next;
+  // Mode names before anything describes the schedule with them.
+  Curve.setModes(state.modes);
   renderColour();
   renderSchedule();
   renderBrightness();
@@ -533,6 +547,7 @@ el.pip.addEventListener('click', () => {
   api.setMode(nextModeId());
 });
 el.pip.addEventListener('animationend', () => el.pip.classList.remove('boop'));
+
 
 el.intensity.addEventListener('pointerdown', () => { draggingIntensity = true; });
 el.intensity.addEventListener('input', () => {
