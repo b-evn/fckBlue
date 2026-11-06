@@ -14,6 +14,12 @@ if (typeof electron === 'string') {
   process.exit(run.status ?? 1);
 }
 const { app, BrowserWindow } = electron;
+const reader = require('../src/reader');
+const { pdf } = require('./fixtures/make-pdfs');
+
+// The reader's own scheme has to be declared before the app is ready.
+reader.registerScheme();
+app.on('window-all-closed', () => {});
 
 const root = path.join(__dirname, '..');
 const out = path.join(root, 'docs');
@@ -75,7 +81,7 @@ function hero(t) {
       <div style="font-size:112px;font-weight:700;letter-spacing:-5px;line-height:1">f<span style="color:${RED};text-shadow:0 0 28px rgba(255,45,45,0.55)">*</span>ckBlue</div>
       <div style="margin-top:22px;font-size:34px;font-weight:500;letter-spacing:-0.6px;color:${t.muted}">Read in red. Sleep on time.</div>
       <div style="margin-top:34px;height:8px;width:440px;border-radius:4px;background:${RED};box-shadow:0 0 18px rgba(255,45,45,0.6)"></div>
-      <div style="margin-top:14px;font-size:20px;color:${t.muted};letter-spacing:0.2px">A tray app for Windows that grades the whole desktop.</div>
+      <div style="margin-top:14px;font-size:20px;color:${t.muted};letter-spacing:0.2px">A tray app for Windows and macOS that grades the whole desktop.</div>
     </div>
   </div>`);
 }
@@ -131,13 +137,14 @@ const STATE = {
     schedule: {
       enabled: true,
       points: [
-        { id: 'late', time: '01:30', mode: 'mono', intensity: 0.8, glide: false },
-        { id: 'dawn', time: '05:30', mode: 'noblue', intensity: 0.5, glide: true },
-        { id: 'day', time: '07:00', mode: 'normal', intensity: 0, glide: false },
-        { id: 'dusk', time: '18:30', mode: 'noblue', intensity: 0.3, glide: true },
-        { id: 'eve', time: '20:30', mode: 'noblue', intensity: 0.7, glide: true },
-        { id: 'night', time: '22:00', mode: 'redonly', intensity: 0.85, glide: false },
+        { id: 'late', time: '01:30', mode: 'mono', intensity: 0.8, brightness: 0.5, glide: false },
+        { id: 'dawn', time: '05:30', mode: 'noblue', intensity: 0.5, brightness: 0.7, glide: true },
+        { id: 'day', time: '07:00', mode: 'normal', intensity: 0, brightness: 1, glide: false },
+        { id: 'dusk', time: '18:30', mode: 'noblue', intensity: 0.3, brightness: 1, glide: true },
+        { id: 'eve', time: '20:30', mode: 'noblue', intensity: 0.7, brightness: 0.8, glide: true },
+        { id: 'night', time: '22:00', mode: 'redonly', intensity: 0.85, brightness: 0.6, glide: false },
       ],
+      night: { start: '21:30', end: '07:00' },
     },
     startup: { runAtLogin: true, startHidden: true },
     hotkey: 'Control+Alt+B',
@@ -147,12 +154,16 @@ const STATE = {
     { key: '\\\\.\\DISPLAY2', label: 'Desktop 1', primary: false, internal: false, width: 1920, height: 1080, x: -1920 },
     { key: '\\\\.\\DISPLAY1', label: 'Desktop 2', primary: true, internal: false, width: 2560, height: 1440, x: 0 },
   ],
-  minBrightness: 0.2,
   backend: 'magnification',
   error: null,
   version: require(path.join(root, 'package.json')).version,
   scheduleDriving: true,
+  scheduleDim: 0.6,
+  appearance: { available: true, status: 'off' },
+  sun: { available: false },
+  reading: { shelf: [], ink: 'ember', inks: ['ember', 'red', 'amber', 'sepia'], default: { available: true, done: true, mac: false } },
 };
+for (const display of STATE.displays) display.minBrightness = 0.2;
 
 // Stands in for preload.js: the renderer gets a state and a clock fixed at 22:40,
 // so the shots show the night point owning the screen.
@@ -168,7 +179,10 @@ state.config.theme = new URLSearchParams(location.search).get('theme') || 'dark'
 const ok = () => Promise.resolve(state);
 window.fckBlue = {
   getState: ok, setMode: ok, setSchedule: ok, setBrightness: ok, setStartup: ok, setTheme: ok,
-  onState: () => {}, hide: () => {}, minimize: () => {}, quit: () => {},
+  setNightAppearance: ok, allowNightAppearance: ok,
+  onState: () => {}, onPanel: () => {}, hide: () => {}, minimize: () => {}, quit: () => {},
+  readDropped: () => {}, readLink: () => {},
+  reading: { open: () => {}, choose: () => {}, forget: ok, forgetAll: ok, restore: () => {}, setInk: () => {}, makeDefault: ok },
 };`;
 
 async function windowShots(theme) {
@@ -200,7 +214,89 @@ function windows(t, shots) {
   return page(t, 1280, 640, `<div class="frame" style="display:flex;justify-content:center;align-items:center;gap:40px">
     ${shot('colour', 'Pick a mode. Tap Pip for the next.')}
     ${shot('schedule', 'A curve over the day: hold or glide.')}
-    ${shot('brightness', 'Software dimming, per monitor.')}
+    ${shot('brightness', 'The monitor itself dims, per display.')}
+  </div>`);
+}
+
+// --- the Night Reader -----------------------------------------------------------
+
+// A sunset: smooth colour everywhere, blue included, so it reads as a photo and
+// shows that photos keep their colours at night.
+function sunset(w, h) {
+  const rgb = Buffer.alloc(w * h * 3);
+  const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const v = y / h;
+      const horizon = 0.64;
+      const hill = horizon - 0.07 * Math.sin(u * 7 + 1) - 0.04 * Math.sin(u * 17);
+      let c;
+      if (v < horizon) {
+        c = mix([46, 52, 128], [255, 150, 70], Math.pow(v / horizon, 1.6));
+        const d = Math.hypot((u - 0.66) * 1.6, v - 0.5);
+        c = mix(c, [255, 226, 160], Math.max(0, 1 - d / 0.11));
+        c = mix(c, [255, 190, 110], Math.max(0, 0.45 - d) * 0.9);
+      } else {
+        c = mix([200, 110, 70], [30, 30, 70], (v - horizon) / (1 - horizon));
+        if (Math.abs(u - 0.66) < 0.05 * (1 - (v - horizon) * 2)) c = mix(c, [255, 210, 150], 0.5);
+      }
+      if (v > hill && v < horizon + 0.02) c = [34, 26, 40];
+      const o = (y * w + x) * 3;
+      rgb[o] = Math.round(c[0]);
+      rgb[o + 1] = Math.round(c[1]);
+      rgb[o + 2] = Math.round(c[2]);
+    }
+  }
+  return { w, h, rgb };
+}
+
+function samplePdf() {
+  const line = (y, size, str) => `0 0 0 rg BT /F1 ${size} Tf 72 ${y} Td (${str}) Tj ET\n`;
+  const prose = [
+    'The harbour lights come on one at a time, and the boats',
+    'turn into their own shadows. By the second bend of the',
+    'path the town is behind you, and only the water talks.',
+  ];
+  const after = [
+    'Walk until the last bench, then sit. The tide goes out',
+    'without a sound you could name. Nobody is waiting for',
+    'you to be anywhere, and the night is long enough.',
+  ];
+  let content = line(712, 30, 'Night Walks') + line(684, 13, 'Chapter III  -  The Harbour');
+  prose.forEach((text, i) => { content += line(640 - i * 21, 14, text); });
+  content += 'q 456 0 0 256 72 300 cm /P Do Q\n';
+  content += line(278, 11, 'Low tide, just after sunset.');
+  after.forEach((text, i) => { content += line(236 - i * 21, 14, text); });
+  return pdf([{ content, images: { P: sunset(456, 256) } }]);
+}
+
+// The real reader, offscreen: once at night, once by day with Night switched off.
+async function readerShots() {
+  const file = path.join(scratch, 'Night Walks.pdf');
+  fs.writeFileSync(file, samplePdf());
+  const win = await reader.open(file, { hidden: true });
+  win.setContentSize(1040, 1300);
+  const ready = () => win.webContents.executeJavaScript(`!!document.querySelector('.page[data-page-number="1"] canvas.fck-out')`).catch(() => false);
+  for (let i = 0; i < 200 && !(await ready()); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  const night = (await win.webContents.capturePage()).toPNG().toString('base64');
+  await win.webContents.executeJavaScript(`document.getElementById('night-toggle').click()`);
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  const day = (await win.webContents.capturePage()).toPNG().toString('base64');
+  win.destroy();
+  return { day, night };
+}
+
+function reading(t, shots) {
+  const shot = (img, caption) => `<div style="display:flex;flex-direction:column;align-items:center;gap:18px">
+      <img src="data:image/png;base64,${img}" style="width:416px;height:520px;border-radius:14px;border:1px solid ${t.line};object-fit:cover;
+        box-shadow:0 30px 60px -20px rgba(0,0,0,0.55),0 10px 24px -12px rgba(0,0,0,0.4)">
+      <div style="font-size:18px;color:${t.muted}">${caption}</div></div>`;
+  return page(t, 1280, 660, `<div class="frame" style="display:flex;justify-content:center;align-items:center;gap:56px">
+    ${shot(shots.day, 'By day, the page as it is.')}
+    <div style="font-size:34px;color:${RED};text-shadow:0 0 18px rgba(255,45,45,0.5)">&rarr;</div>
+    ${shot(shots.night, 'At night, dark paper and Ember ink. The photo keeps its colours.')}
   </div>`);
 }
 
@@ -208,14 +304,21 @@ app.disableHardwareAcceleration();
 
 app.whenReady().then(async () => {
   fs.mkdirSync(out, { recursive: true });
+  reader.init({ getNight: () => ({ on: true, phase: 'night' }) });
+  const readerShot = await readerShots();
   for (const [name, t] of Object.entries(THEMES)) {
     fs.writeFileSync(path.join(out, `hero-${name}.png`), await rasterize(hero(t), 1280, 520));
     fs.writeFileSync(path.join(out, `moods-${name}.png`), await rasterize(moods(t), 1280, 420));
     fs.writeFileSync(path.join(out, `window-${name}.png`), await rasterize(windows(t, await windowShots(name)), 1280, 640));
+    fs.writeFileSync(path.join(out, `reading-${name}.png`), await rasterize(reading(t, readerShot), 1280, 660));
   }
   fs.writeFileSync(path.join(out, 'pip-sleeping.png'), await rasterize(sleepy(), 240, 216));
   canvas.destroy();
-  fs.rmSync(scratch, { recursive: true, force: true });
+  try {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  } catch {
+    /* the reader may still hold a file there; it is only a temp folder */
+  }
   console.log('readme art written');
   app.quit();
 });
