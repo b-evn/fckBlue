@@ -28,9 +28,15 @@ const SERVED = [
 const TYPES = {
   '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.js': 'text/javascript',
   '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json',
+  '.xhtml': 'application/xhtml+xml', '.htm': 'text/html', '.xml': 'application/xml', '.opf': 'application/xml',
+  '.ncx': 'application/xml', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
 };
 
-// Big enough for any PDF, small enough that a stray link cannot fill the disk.
+// Open books, unzipped: token -> (path inside the book -> bytes). They are served
+// from fckblue://app/book/<token>/ while their window is open, and gone after.
+const books = new Map();
+
+// Big enough for any book, small enough that a stray link cannot fill the disk.
 const MAX_BYTES = 200 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 30000;
 // Remembered places and image choices, newest first.
@@ -50,6 +56,12 @@ function serveScheme() {
   protocol.handle(SCHEME, async (request) => {
     const url = new URL(request.url);
     const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+    if (url.host === 'app' && rel.startsWith('book/')) {
+      const [, token, ...rest] = rel.split('/');
+      const bytes = books.has(token) && books.get(token).get(rest.join('/'));
+      if (!bytes) return new Response('', { status: 404 });
+      return new Response(bytes, { headers: { 'content-type': TYPES[path.extname(rel).toLowerCase()] || 'application/octet-stream' } });
+    }
     if (url.host !== 'app' || rel.split('/').includes('..') || !SERVED.some((prefix) => rel.startsWith(prefix))) {
       return new Response('', { status: 404 });
     }
@@ -92,7 +104,7 @@ function saveMemory() {
 }
 
 // A document is remembered by what it is, not where it lies: a PDF by its own
-// fingerprint. So a renamed, moved or downloaded-again
+// fingerprint, a book by its identifier. So a renamed, moved or downloaded-again
 // file keeps its place. Each entry also keeps where it was last found, its
 // title and how far you got, for the recent list.
 function remembered(key) {
@@ -200,7 +212,7 @@ async function fetchPdf(link) {
     }
     const bytes = Buffer.concat(chunks);
     const kind = kindOf(bytes);
-    if (!kind) throw new Error('That link is not a PDF.');
+    if (!kind) throw new Error('That link is not a PDF or an EPUB book.');
     const fromHeader = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(response.headers.get('content-disposition') || '');
     const name = safeName(fromHeader ? decodeURIComponent(fromHeader[1]) : path.basename(landed.pathname), kind);
     fs.mkdirSync(tempDir(), { recursive: true });
@@ -228,9 +240,10 @@ function sendAll(channel, payload) {
   }
 }
 
-// A PDF says so in its first bytes.
+// A PDF, or an EPUB book: a zip whose first entry says so.
 function kindOf(bytes) {
   if (bytes.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
+  if (bytes.subarray(0, 4).toString('latin1') === 'PK\x03\x04' && bytes.subarray(0, 128).toString('latin1').includes('application/epub+zip')) return 'epub';
   return null;
 }
 
@@ -239,8 +252,16 @@ async function readDoc(file) {
   if (stat.size > MAX_BYTES) throw new Error('That file is over 200 MB.');
   const bytes = await fs.promises.readFile(file);
   const kind = kindOf(bytes);
-  if (!kind) throw new Error('That file is not a PDF.');
+  if (!kind) throw new Error('That file is not a PDF or an EPUB book.');
   return { bytes, stat, kind };
+}
+
+function unpackBook(bytes) {
+  const { unzipSync } = require('fflate');
+  const files = unzipSync(new Uint8Array(bytes));
+  const token = crypto.randomBytes(9).toString('hex');
+  books.set(token, new Map(Object.entries(files)));
+  return token;
 }
 
 function placeWindow() {
@@ -279,7 +300,7 @@ async function open(file, { fetched = false, hidden = false } = {}) {
     minWidth: 420,
     minHeight: 360,
     show: false,
-    title: path.basename(file).replace(/\.pdf$/i, ''),
+    title: path.basename(file).replace(/\.(pdf|epub)$/i, ''),
     backgroundColor: DESK,
     // The page draws its own bar; the window's controls sit inside it.
     ...(MAC
@@ -295,6 +316,7 @@ async function open(file, { fetched = false, hidden = false } = {}) {
   });
   if (!MAC) win.removeMenu();
   const id = win.webContents.id;
+  const book = doc.kind === 'epub' ? unpackBook(doc.bytes) : null;
   windows.set(id, { win, file, pathKey, key: null, fetched });
   if (!fetched) app.addRecentDocument(file);
   // fckBlue lives in the menu bar, but a document is something you switch to:
@@ -302,6 +324,7 @@ async function open(file, { fetched = false, hidden = false } = {}) {
   if (MAC && !hidden && app.dock) app.dock.show();
   win.on('closed', () => {
     windows.delete(id);
+    if (book) books.delete(book);
     if (MAC && app.dock && ![...windows.values()].some((e) => !e.win.isDestroyed() && e.win.isVisible())) app.dock.hide();
   });
 
@@ -319,7 +342,9 @@ async function open(file, { fetched = false, hidden = false } = {}) {
     win.webContents.send('reader:document', {
       name: path.basename(file),
       kind: doc.kind,
-      bytes: doc.bytes,
+      // A PDF travels as bytes; a book is read from its unpacked files.
+      bytes: doc.kind === 'pdf' ? doc.bytes : null,
+      book,
       ink: memory.ink,
       night: getNight(),
     });
@@ -339,18 +364,18 @@ async function openLink(link, { hidden = false } = {}) {
 
 async function chooseAndOpen() {
   const { canceled, filePaths } = await dialog.showOpenDialog({
-    title: 'Read a PDF',
+    title: 'Read a PDF or a book',
     properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    filters: [{ name: 'PDF or EPUB', extensions: ['pdf', 'epub'] }],
   });
   if (!canceled) for (const file of filePaths) await open(file);
 }
 
-// Anything that looks like a PDF path, or a web link.
+// Anything that looks like a PDF or book path, or a web link.
 function openAny(target) {
   if (!target) return;
   if (/^https?:\/\//i.test(target)) openLink(target);
-  else if (/\.pdf$/i.test(target) && fs.existsSync(target)) open(path.resolve(target));
+  else if (/\.(pdf|epub)$/i.test(target) && fs.existsSync(target)) open(path.resolve(target));
 }
 
 // --- handing a file to another app -------------------------------------------------

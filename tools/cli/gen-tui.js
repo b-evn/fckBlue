@@ -231,7 +231,7 @@ ps('if (@@args.Count -gt 0) {');
 ps("  if (@@args -contains '--help' -or @@args -contains '-h') {");
 ps("    Write-Host 'usage: fckBlue [--mode normal|redonly|noblue|mono] [--intensity 0-100]'");
 ps("    Write-Host '               [--brightness 20-100] [--schedule on|off]'");
-ps("    Write-Host '               [--read file.pdf|link]'");
+ps("    Write-Host '               [--read file.pdf|book.epub|link]'");
 ps("    Write-Host '       fckBlue            this panel opens instead'");
 ps('    exit 0');
 ps('  }');

@@ -195,6 +195,53 @@ app.whenReady().then(async () => {
     plain.destroy();
   }
 
+  // A book: its own title, chapters as one column in the ink, a photo kept, a
+  // diagram darkened, nothing of the publisher's styles or scripts, contents,
+  // find, links between chapters, and its place kept.
+  {
+    const { epub } = require('./fixtures/make-epub');
+    const file = path.join(sandbox, 'night-walks.epub');
+    fs.writeFileSync(file, epub());
+    let win = await reader.open(file, { hidden: true });
+    const js = (code) => win.webContents.executeJavaScript(code);
+    for (let i = 0; i < 100 && !(await js('!!window.__readerReady').catch(() => false)); i++) await sleep(100);
+    await sleep(800);
+    check(await js(`document.getElementById('title').textContent`) === 'Night Walks', 'book: shows its own title');
+    check(win.getTitle() === 'Night Walks', `book: the window is called by the book's title (${win.getTitle()})`);
+    check(await js(`document.getElementById('count').textContent`) === 'of 3', 'book: counts its chapters');
+    const colour = await js(`getComputedStyle(document.querySelector('.book p')).color`);
+    check(colour === 'rgb(236, 116, 88)', `book: text is written in the ink at night (${colour})`);
+    check(await js(`window.bad === undefined && !document.querySelector('.book script, .book style, .book [onclick]')`), 'book: no script, style or event attribute of the publisher survives');
+    const toc = await js(`[...document.querySelectorAll('#contents-list .label')].map((x) => x.textContent).join(' / ')`);
+    check(toc === 'Dusk / The Harbour / Boats / Morning', `book: contents from its navigation (${toc})`);
+    await js(`document.getElementById('container').scrollTop = document.querySelector('#ch-1').offsetTop`);
+    await sleep(1500);
+    const kinds = await js(`[...document.querySelectorAll('.book img')].map((i) => i.className).join(',')`);
+    check(kinds.startsWith('img-photo'), `book: the photo keeps its colours (${kinds})`);
+    await js(`document.getElementById('container').scrollTop = document.querySelector('#ch-2').offsetTop`);
+    await sleep(1500);
+    const kinds2 = await js(`[...document.querySelectorAll('.book img')].map((i) => i.className).join(',')`);
+    check(kinds2.endsWith('img-doc'), `book: the diagram on white darkens with the page (${kinds2})`);
+    await js(`document.getElementById('find-toggle').click(); document.getElementById('find-input').value = 'lantern'; document.getElementById('find-input').dispatchEvent(new Event('input'))`);
+    await sleep(300);
+    const found = await js(`document.getElementById('find-count').textContent`);
+    check(/ of 90$/.test(found), `book: find counts every match (${found})`);
+    await js(`document.querySelector('#find-close').click(); document.getElementById('container').scrollTop = 0`);
+    await sleep(300);
+    await js(`document.querySelector('.book a[data-target]').click()`);
+    await sleep(300);
+    check(await js(`document.getElementById('page').value`) === '3', 'book: a link into another chapter goes there');
+    await sleep(1200);
+    win.destroy();
+    win = await reader.open(file, { hidden: true });
+    for (let i = 0; i < 100 && !(await js('!!window.__readerReady').catch(() => false)); i++) await sleep(100);
+    await sleep(800);
+    check(await js(`document.getElementById('page').value`) === '3', 'book: opens where you left it');
+    const recent = reader.recents(1)[0];
+    check(recent && recent.title === 'Night Walks' && recent.unit === 'ch.' && recent.page === 3, `book: in the recent list by chapter (${JSON.stringify(recent && { title: recent.title, unit: recent.unit, page: recent.page })})`);
+    win.destroy();
+  }
+
   fs.rmSync(sandbox, { recursive: true, force: true });
   console.log(failed ? 'night reader: FAILED' : 'night reader: all checks passed');
   app.exit(failed ? 1 : 0);

@@ -288,6 +288,53 @@ body.night .textLayer .highlight { background-color: rgba(255, 194, 51, 0.24); }
 body.night .textLayer .highlight.selected { background-color: color-mix(in srgb, var(--ink) 45%, transparent); }
 body.night .annotationLayer .linkAnnotation > a:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); box-shadow: none; }
 
+/* books: one long sheet of the chapters, in a book face ---------------------------------- */
+
+body.book-mode #viewer { display: none; }
+.book {
+  --book-paper: #F6F0E6;
+  --book-ink: #221C17;
+  width: min(44em, calc(100% - 2 * 40px));
+  margin: 28px auto 56px;
+  padding: clamp(32px, 6vw, 72px) clamp(24px, 6vw, 76px);
+  border-radius: 3px;
+  background: var(--book-paper);
+  color: var(--book-ink);
+  box-shadow: 0 0 0 1px #1F1A17, 0 24px 48px -26px rgba(0, 0, 0, 0.95);
+  font: var(--book-size, 19px)/1.62 "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
+  hyphens: auto;
+  overflow-wrap: break-word;
+  user-select: text;
+}
+body.night .book { --book-paper: var(--paper); --book-ink: var(--ink); }
+.book .chapter + .chapter { margin-top: 3em; padding-top: 3em; border-top: 1px solid color-mix(in srgb, var(--book-ink) 14%, transparent); }
+.book p { margin: 0 0 0.85em; }
+.book h1, .book h2, .book h3, .book h4 { font-weight: 650; line-height: 1.22; letter-spacing: -0.005em; margin: 1.5em 0 0.6em; }
+.book h1 { font-size: 1.55em; }
+.book h2 { font-size: 1.32em; }
+.book h3 { font-size: 1.14em; }
+.book h4, .book h5, .book h6 { font-size: 1em; }
+.book .chapter > :first-child { margin-top: 0; }
+.book a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
+.book blockquote { margin: 1em 0 1em 1.4em; padding-left: 1em; border-left: 2px solid color-mix(in srgb, var(--book-ink) 22%, transparent); }
+.book hr { border: 0; border-top: 1px solid color-mix(in srgb, var(--book-ink) 22%, transparent); margin: 2em 25%; }
+.book pre, .book code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.86em; }
+.book pre { white-space: pre-wrap; }
+.book table { border-collapse: collapse; margin: 1em 0; font-size: 0.92em; }
+.book td, .book th { padding: 0.3em 0.6em; border: 1px solid color-mix(in srgb, var(--book-ink) 20%, transparent); }
+.book .footnote { font-size: 0.86em; opacity: 0.85; }
+.book ::selection { background: color-mix(in srgb, var(--book-ink) 30%, transparent); }
+/* Images: shown only once judged, so nothing white flashes in. Photos keep
+   their colours a little dimmed at night; paper-like ones darken with the page. */
+.book img { display: block; max-width: 100%; height: auto; margin: 1.2em auto; border-radius: 2px; }
+.book img:not(.img-photo):not(.img-doc) { visibility: hidden; }
+body.night .book img.img-photo { filter: brightness(var(--photo, 0.78)); }
+body.night .book img.img-doc { filter: url(#fck-darken); }
+::highlight(fck-find) { background-color: rgba(255, 194, 51, 0.28); }
+::highlight(fck-find-current) { background-color: color-mix(in srgb, var(--ink) 50%, transparent); }
+
 /* bits -------------------------------------------------------------------------------- */
 
 .choice {

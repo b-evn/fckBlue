@@ -98,11 +98,11 @@ const CLI_FLAGS = ['mode', 'intensity', 'brightness', 'schedule', 'read'];
 // startup is clobbered when store.load() replaces the config wholesale.
 let cliBuffer = null;
 let booted = false;
-// PDFs asked for before the app was ready, by "Open with" or a launch argument.
+// PDFs and books asked for before the app was ready, by "Open with" or a launch argument.
 const pendingPdfs = [];
 
 function pdfArgs(argv) {
-  return argv.filter((a) => typeof a === 'string' && !a.startsWith('--') && /\.pdf$/i.test(a));
+  return argv.filter((a) => typeof a === 'string' && !a.startsWith('--') && /\.(pdf|epub)$/i.test(a));
 }
 
 
@@ -487,7 +487,7 @@ function buildTrayMenu() {
       },
     },
     ...recentItems(),
-    { label: 'Read a PDF…', click: () => reader.chooseAndOpen() },
+    { label: 'Read a PDF or book…', click: () => reader.chooseAndOpen() },
     { label: 'Open fckBlue', click: () => toggleWindow() },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },

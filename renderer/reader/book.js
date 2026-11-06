@@ -1,0 +1,380 @@
+// EPUB books in the Night Reader. An EPUB is zipped XHTML: main unzips it and
+// serves its files under book/<token>/, and this module reads the package (title,
+// order of chapters, contents), then lays every chapter out as one continuous
+// column in the reader's own typography, written in the ink on the paper.
+//
+// Chapters are rebuilt element by element from a short list of plain book
+// markup. Publisher styles, scripts, forms and event attributes never arrive,
+// so a book looks like the reader rather than like its publisher, and nothing in
+// it runs. Images keep their place and are judged photo or paper, as in PDFs.
+
+import { imageStats, decide } from './dark.js';
+
+const XHTML = 'http://www.w3.org/1999/xhtml';
+const OPS = 'http://www.idpf.org/2007/ops';
+
+// Kept as they are; anything else is unwrapped (its children kept) or, for the
+// dangerous and the pointless, dropped with its contents.
+const KEEP = new Set([
+  'p', 'div', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'em', 'i', 'strong', 'b', 'u', 's', 'sub', 'sup',
+  'small', 'br', 'hr', 'blockquote', 'q', 'cite', 'code', 'pre', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'table',
+  'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'figure', 'figcaption', 'img', 'section', 'article',
+  'aside', 'header', 'footer', 'abbr', 'time', 'mark', 'ruby', 'rt', 'rp', 'var', 'kbd', 'samp', 'del', 'ins',
+]);
+const DROP = new Set([
+  'script', 'style', 'link', 'meta', 'title', 'head', 'iframe', 'object', 'embed', 'form', 'input', 'button',
+  'select', 'textarea', 'video', 'audio', 'canvas', 'noscript', 'template', 'math', 'nav',
+]);
+
+const SIZE_DEFAULT = 19;
+const SIZE_MIN = 13;
+const SIZE_MAX = 32;
+
+const firstNS = (doc, name) => doc.getElementsByTagNameNS('*', name)[0] || null;
+const allNS = (doc, name) => [...doc.getElementsByTagNameNS('*', name)];
+
+// A path inside the book, from an href relative to the file it appears in.
+function resolve(fromFile, href) {
+  const dir = fromFile.includes('/') ? fromFile.slice(0, fromFile.lastIndexOf('/') + 1) : '';
+  const url = new URL(href, `https://book.invalid/${dir}`);
+  return { path: decodeURIComponent(url.pathname.slice(1)), frag: decodeURIComponent(url.hash.slice(1)) };
+}
+
+export async function openBook({ token, container, overrideFor }) {
+  const base = `/book/${token}/`;
+  const load = async (p) => {
+    const r = await fetch(base + p.split('/').map(encodeURIComponent).join('/'));
+    if (!r.ok) throw new Error(`The book is missing ${p}`);
+    return r.text();
+  };
+  const parse = (text, type = 'application/xml') => new DOMParser().parseFromString(text, type);
+
+  // --- the package -------------------------------------------------------------------
+
+  const rootfile = firstNS(parse(await load('META-INF/container.xml')), 'rootfile');
+  const opfPath = rootfile && rootfile.getAttribute('full-path');
+  if (!opfPath) throw new Error('This EPUB has no package file.');
+  const opf = parse(await load(opfPath));
+  const text = (el) => (el ? el.textContent.trim() : '');
+  const title = text(firstNS(opf, 'title'));
+  const author = text(firstNS(opf, 'creator'));
+  const uid = opf.documentElement.getAttribute('unique-identifier');
+  const identifier = text((uid && opf.getElementById(uid)) || firstNS(opf, 'identifier')) || `${title}|${author}`;
+
+  const manifest = new Map();
+  for (const item of allNS(opf, 'item')) {
+    manifest.set(item.getAttribute('id'), {
+      path: resolve(opfPath, item.getAttribute('href')).path,
+      type: item.getAttribute('media-type') || '',
+      props: (item.getAttribute('properties') || '').split(/\s+/),
+    });
+  }
+  const spine = allNS(opf, 'itemref')
+    .filter((ref) => ref.getAttribute('linear') !== 'no')
+    .map((ref) => manifest.get(ref.getAttribute('idref')))
+    .filter((item) => item && /x?html/.test(item.type));
+  if (!spine.length) throw new Error('This EPUB has no chapters.');
+  const chapterOf = new Map(spine.map((item, i) => [item.path, i]));
+
+  // --- the column ---------------------------------------------------------------------
+
+  const article = document.createElement('article');
+  article.className = 'book';
+  article.style.setProperty('--book-size', `${SIZE_DEFAULT}px`);
+  const lang = opf.documentElement.getAttribute('xml:lang') || text(firstNS(opf, 'language'));
+  if (lang) article.lang = lang;
+  container.append(article);
+
+  const images = new Map(); // id -> { img, kind }
+  const thumb = document.createElement('canvas');
+  thumb.width = thumb.height = 128;
+  const thumbCtx = thumb.getContext('2d', { willReadFrequently: true });
+
+  // Each image is judged once loaded, before it shows: paper-like ones darken
+  // with the page, photos keep their colours. Until then it is not shown at all.
+  function judge(img) {
+    const id = `book:${img.dataset.src}`;
+    let kind = overrideFor(id);
+    if (!kind) {
+      try {
+        thumbCtx.clearRect(0, 0, 128, 128);
+        thumbCtx.drawImage(img, 0, 0, 128, 128);
+        kind = decide(imageStats(thumbCtx.getImageData(0, 0, 128, 128).data, 128, 128));
+      } catch {
+        kind = 'photo';
+      }
+    }
+    images.set(id, { img, kind });
+    img.classList.remove('img-photo', 'img-doc');
+    img.classList.add(kind === 'photo' ? 'img-photo' : 'img-doc');
+  }
+
+  function clean(node, chapter, file, out) {
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        out.append(document.createTextNode(child.nodeValue));
+        continue;
+      }
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      const name = child.localName.toLowerCase();
+      if (DROP.has(name)) continue;
+      // A cover drawn as <svg><image href></svg> becomes a plain image.
+      if (name === 'svg') {
+        const image = firstNS(child, 'image');
+        const href = image && (image.getAttribute('href') || image.getAttributeNS('http://www.w3.org/1999/xlink', 'href'));
+        if (href) addImage(out, resolve(file, href).path, '');
+        continue;
+      }
+      if (name === 'img') {
+        const src = child.getAttribute('src');
+        if (src && !/^[a-z]+:/i.test(src)) addImage(out, resolve(file, src).path, child.getAttribute('alt') || '');
+        continue;
+      }
+      if (!KEEP.has(name)) {
+        clean(child, chapter, file, out);
+        continue;
+      }
+      const el = document.createElement(name);
+      const id = child.getAttribute('id');
+      if (id) el.id = `c${chapter}-${id}`;
+      for (const attr of ['colspan', 'rowspan', 'lang', 'dir']) {
+        if (child.hasAttribute(attr)) el.setAttribute(attr, child.getAttribute(attr));
+      }
+      if (name === 'a' && child.hasAttribute('href')) {
+        const href = child.getAttribute('href');
+        if (/^(https?|mailto):/i.test(href)) {
+          el.href = href;
+          el.dataset.external = 'true';
+        } else {
+          const target = resolve(file, href);
+          const index = chapterOf.has(target.path) ? chapterOf.get(target.path) : chapter;
+          el.href = '#';
+          el.dataset.target = `${index}|${target.frag}`;
+        }
+      }
+      if (child.getAttributeNS(OPS, 'type') === 'footnote' || child.getAttribute('epub:type') === 'footnote') el.className = 'footnote';
+      clean(child, chapter, file, el);
+      out.append(el);
+    }
+  }
+
+  function addImage(out, file, alt) {
+    const img = document.createElement('img');
+    img.alt = alt;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.dataset.src = file;
+    img.addEventListener('load', () => judge(img), { once: true });
+    img.src = base + file.split('/').map(encodeURIComponent).join('/');
+    out.append(img);
+  }
+
+  const sections = [];
+  for (let i = 0; i < spine.length; i++) {
+    const section = document.createElement('section');
+    section.className = 'chapter';
+    section.id = `ch-${i}`;
+    let doc = parse(await load(spine[i].path), 'application/xhtml+xml');
+    if (doc.getElementsByTagName('parsererror').length) doc = parse(await load(spine[i].path), 'text/html');
+    const body = doc.body || firstNS(doc, 'body');
+    if (body) clean(body, i, spine[i].path, section);
+    article.append(section);
+    sections.push(section);
+  }
+
+  // Links inside the book move through it; links out of it open in the browser.
+  article.addEventListener('click', (event) => {
+    const a = event.target.closest('a');
+    if (!a) return;
+    event.preventDefault();
+    if (a.dataset.external) window.open(a.href, '_blank');
+    else if (a.dataset.target) {
+      const [index, frag] = a.dataset.target.split('|');
+      const i = Number(index);
+      scrollTo((frag && document.getElementById(`c${i}-${frag}`)) || sections[i]);
+    }
+  });
+
+  // --- contents -------------------------------------------------------------------------
+
+  async function contents() {
+    const items = [];
+    const add = (label, href, from, level) => {
+      if (!href || items.length >= 800) return;
+      const target = resolve(from, href);
+      if (!chapterOf.has(target.path)) return;
+      const index = chapterOf.get(target.path);
+      const el = (target.frag && document.getElementById(`c${index}-${target.frag}`)) || sections[index];
+      items.push({ title: label || `Chapter ${index + 1}`, level: Math.min(level, 3), el, label: '', go: () => scrollTo(el) });
+    };
+    const navItem = [...manifest.values()].find((item) => item.props.includes('nav'));
+    if (navItem) {
+      const nav = parse(await load(navItem.path), 'application/xhtml+xml');
+      const toc = allNS(nav, 'nav').find((n) => n.getAttributeNS(OPS, 'type') === 'toc' || n.getAttribute('epub:type') === 'toc') || firstNS(nav, 'nav');
+      const walk = (ol, level) => {
+        for (const li of [...ol.children].filter((c) => c.localName === 'li')) {
+          const a = [...li.children].find((c) => c.localName === 'a' || c.localName === 'span');
+          if (a) add(text(a), a.getAttribute('href'), navItem.path, level);
+          const sub = [...li.children].find((c) => c.localName === 'ol');
+          if (sub) walk(sub, level + 1);
+        }
+      };
+      const ol = toc && [...toc.children].find((c) => c.localName === 'ol');
+      if (ol) walk(ol, 0);
+    }
+    if (!items.length) {
+      const ncxId = firstNS(opf, 'spine') && firstNS(opf, 'spine').getAttribute('toc');
+      const ncxItem = ncxId && manifest.get(ncxId);
+      if (ncxItem) {
+        const ncx = parse(await load(ncxItem.path));
+        const walk = (parent, level) => {
+          for (const point of [...parent.children].filter((c) => c.localName === 'navPoint')) {
+            const label = firstNS(point, 'text');
+            const content = firstNS(point, 'content');
+            add(text(label), content && content.getAttribute('src'), ncxItem.path, level);
+            walk(point, level + 1);
+          }
+        };
+        const map = firstNS(ncx, 'navMap');
+        if (map) walk(map, 0);
+      }
+    }
+    return items;
+  }
+
+  // --- where you are ------------------------------------------------------------------------
+
+  const top = (el) => el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+  const scrollTo = (el) => { container.scrollTop = Math.max(0, top(el) - 24); };
+  const line = () => container.scrollTop + container.clientHeight * 0.25;
+  // The last of these that starts above a quarter of the way down.
+  const lastAbove = (els) => {
+    const at = line();
+    let found = 0;
+    els.forEach((el, i) => { if (top(el) <= at) found = i; });
+    return found;
+  };
+
+  // A book's chapters are its contents' top entries, where it has them: one file
+  // often holds several chapters, or one chapter spans several files.
+  const toc = await contents();
+  const chapters = toc.filter((item) => item.level === 0).map((item) => item.el);
+  const units = chapters.length > 1 ? chapters : sections;
+
+  function current() {
+    return lastAbove(units) + 1;
+  }
+
+  // The contents entry you are in, any level, for the sheet's mark.
+  function currentEntry() {
+    return toc.length ? lastAbove(toc.map((item) => item.el)) : -1;
+  }
+
+  function goTo(n, frag = '') {
+    if (frag) {
+      const [index, id] = [Math.min(sections.length, Math.max(1, n)) - 1, frag];
+      scrollTo(document.getElementById(`c${index}-${id}`) || sections[index]);
+      return;
+    }
+    scrollTo(units[Math.min(units.length, Math.max(1, n)) - 1]);
+  }
+
+  // A place: the chapter and how far into it, so it survives a change of type size.
+  function place() {
+    const index = current() - 1;
+    const section = sections[index];
+    const into = (container.scrollTop - top(section)) / Math.max(1, section.offsetHeight);
+    return `ch=${index + 1}&f=${Math.max(0, into).toFixed(4)}`;
+  }
+
+  function restore(saved) {
+    const m = /^ch=(\d+)&f=([\d.]+)/.exec(saved || '');
+    if (!m) return false;
+    const section = sections[Math.min(sections.length, Number(m[1])) - 1];
+    container.scrollTop = top(section) + Number(m[2]) * section.offsetHeight;
+    return true;
+  }
+
+  // --- type size --------------------------------------------------------------------------------
+
+  let size = SIZE_DEFAULT;
+  function setSize(next) {
+    const keep = place();
+    size = Math.min(SIZE_MAX, Math.max(SIZE_MIN, Math.round(next * 2) / 2));
+    article.style.setProperty('--book-size', `${size}px`);
+    restore(keep);
+    return size;
+  }
+
+  // --- find --------------------------------------------------------------------------------------
+
+  let matches = [];
+  let at = -1;
+  function find(query, again = false, previous = false) {
+    if (!again || !matches.length) {
+      matches = [];
+      at = -1;
+      const q = query.trim().toLocaleLowerCase();
+      if (q) {
+        const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const hay = node.nodeValue.toLocaleLowerCase();
+          for (let i = hay.indexOf(q); i !== -1 && matches.length < 2000; i = hay.indexOf(q, i + q.length)) {
+            const range = new Range();
+            range.setStart(node, i);
+            range.setEnd(node, i + q.length);
+            matches.push(range);
+          }
+        }
+      }
+      // Start from where you are, not from the top of the book.
+      const line = container.getBoundingClientRect().top + container.clientHeight * 0.25;
+      at = matches.findIndex((r) => r.getBoundingClientRect().top >= line);
+      if (at === -1 && matches.length) at = 0;
+    } else {
+      at = (at + (previous ? -1 : 1) + matches.length) % matches.length;
+    }
+    CSS.highlights.set('fck-find', new Highlight(...matches));
+    if (at >= 0) {
+      CSS.highlights.set('fck-find-current', new Highlight(matches[at]));
+      const r = matches[at].getBoundingClientRect();
+      const c = container.getBoundingClientRect();
+      if (r.top < c.top + 40 || r.bottom > c.bottom - 40) container.scrollTop += r.top - c.top - container.clientHeight / 3;
+    } else CSS.highlights.delete('fck-find-current');
+    return { current: at + 1, total: matches.length };
+  }
+  function findClose() {
+    matches = [];
+    CSS.highlights.delete('fck-find');
+    CSS.highlights.delete('fck-find-current');
+  }
+
+  return {
+    title,
+    author,
+    id: identifier,
+    chapters: units.length,
+    contents: toc,
+    current,
+    currentEntry,
+    goTo,
+    place,
+    restore,
+    size: () => size / SIZE_DEFAULT,
+    zoom: (factor) => setSize(size * factor) / SIZE_DEFAULT,
+    fit: () => setSize(SIZE_DEFAULT) / SIZE_DEFAULT,
+    find,
+    findClose,
+    // The image under a click, for the right-click choice.
+    imageAt(target) {
+      const img = target.closest && target.closest('.book img');
+      if (!img) return null;
+      const id = `book:${img.dataset.src}`;
+      const known = images.get(id);
+      return known ? { id, photo: known.kind === 'photo' } : null;
+    },
+    rejudge() {
+      for (const { img } of images.values()) judge(img);
+    },
+  };
+}

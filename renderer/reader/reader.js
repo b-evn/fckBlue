@@ -6,6 +6,7 @@
 
 import * as pdfjsLib from '/node_modules/pdfjs-dist/build/pdf.mjs';
 import { createDarkener, darkenFilter, LOOKS, DEFAULT_LOOK } from './dark.js';
+import { openBook } from './book.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 const { EventBus, PDFViewer, PDFLinkService, PDFFindController, LinkTarget } = await import('/node_modules/pdfjs-dist/web/pdf_viewer.mjs');
@@ -138,6 +139,10 @@ const CSS_PER_PT = 96 / 72;
 let fitting = true;
 let pageWidthPt = 612;
 function fit() {
+  if (book) {
+    el.zoomValue.textContent = `${Math.round(book.fit() * 100)}%`;
+    return;
+  }
   fitting = true;
   const room = Math.min(READING_WIDTH, el.container.clientWidth - 2 * DESK_MARGIN);
   viewer.currentScale = Math.max(0.25, room / (pageWidthPt * CSS_PER_PT));
@@ -172,6 +177,13 @@ function through() {
 el.container.addEventListener('scroll', () => {
   el.progress.style.width = `${(through() * 100).toFixed(2)}%`;
   if (live) showWhere();
+  // A book has no viewer to say where you are: the scroll does.
+  if (book) {
+    if (document.activeElement !== el.page) el.page.value = String(book.current());
+    markContents();
+    clearTimeout(placeTimer);
+    placeTimer = setTimeout(() => api.savePlace({ place: book.place(), page: book.current(), part: through(), unit: 'ch.' }), 600);
+  }
 }, { passive: true });
 
 // Where you are, remembered per file, a moment after you stop scrolling.
@@ -197,16 +209,53 @@ function showCount(counts) {
 }
 
 let place = null;
+let book = null;
+
+// A book: one column of its chapters, in the reader's type, on the same paper.
+async function openEpub(incoming) {
+  document.body.classList.add('book-mode');
+  try {
+    book = await openBook({ token: incoming.book, container: el.container, overrideFor: (id) => images[id] || null });
+  } catch (err) {
+    el.opening.classList.add('done');
+    showNotice(`This book cannot be read: ${err.message}`, 0);
+    return;
+  }
+  if (book.title) {
+    el.title.textContent = book.title;
+    el.file.textContent = book.author || incoming.name;
+    document.title = book.title;
+  }
+  el.count.textContent = `of ${book.chapters}`;
+  el.page.setAttribute('aria-label', 'Chapter');
+  const memo = await api.identify({ id: `epub:${book.id}`, title: book.title || el.title.textContent, pages: book.chapters });
+  images = memo.images || {};
+  place = memo.place;
+  book.rejudge();
+  whereNow = () => book.current();
+  if (place) book.restore(place);
+  el.page.value = String(book.current());
+  el.zoomValue.textContent = `${Math.round(book.size() * 100)}%`;
+  el.zoomValue.title = 'Back to the usual type size';
+  setContents(book.contents);
+  el.opening.classList.add('done');
+  greet();
+  window.__readerReady = true;
+}
 
 api.onDocument(async (incoming) => {
   // The window's own title, in the Window menu and Mission Control, is the
   // document's: its file name until it says what it is called.
-  el.title.textContent = incoming.name.replace(/\.pdf$/i, '');
+  el.title.textContent = incoming.name.replace(/\.(pdf|epub)$/i, '');
   document.title = el.title.textContent;
   setInk(incoming.ink);
   nightOutside = incoming.night.on;
   phase = incoming.night.phase;
   renderNight();
+  if (incoming.kind === 'epub') {
+    await openEpub(incoming);
+    return;
+  }
   try {
     doc = await pdfjsLib.getDocument({
       data: incoming.bytes,
@@ -256,7 +305,7 @@ api.onDocument(async (incoming) => {
 // --- contents ----------------------------------------------------------------------------
 
 // The document's own outline, as a sheet beside the pages. Each entry knows where
-// it is and how to get there; the entry you are
+// it is (a page, or a chapter in a book) and how to get there; the entry you are
 // in is marked in the ink as you read.
 let contents = [];
 let whereNow = () => viewer.currentPageNumber;
@@ -329,8 +378,11 @@ function setContents(items) {
 function markContents() {
   if (!contents.length) return;
   let current = -1;
-  const now = whereNow();
-  contents.forEach((item, i) => { if (item.where !== null && item.where <= now) current = i; });
+  if (book) current = book.currentEntry();
+  else {
+    const now = whereNow();
+    contents.forEach((item, i) => { if (item.where !== null && item.where <= now) current = i; });
+  }
   for (const button of el.contentsList.querySelectorAll('button')) {
     const on = Number(button.dataset.index) === current;
     button.setAttribute('aria-current', String(on));
@@ -374,6 +426,11 @@ function hideSay() {
 // The live bubble: page and percentage, updated as you scroll.
 const where = { page: document.createElement('b'), rest: document.createElement('span') };
 function showWhere() {
+  if (book) {
+    where.page.textContent = `Chapter ${book.current()}`;
+    where.rest.textContent = ` of ${book.chapters} · ${Math.round(through() * 100)}% through`;
+    return;
+  }
   if (!doc) return;
   where.page.textContent = `Page ${viewer.currentPageNumber}`;
   where.rest.textContent = ` of ${doc.numPages} · ${Math.round(through() * 100)}% through`;
@@ -384,21 +441,21 @@ function bold(text) {
   return b;
 }
 function greet() {
-  const at = viewer.currentPageNumber;
+  const at = book ? book.current() : viewer.currentPageNumber;
   if (!place || (at <= 1 && el.container.scrollTop < 200)) return;
   const top = document.createElement('button');
   top.type = 'button';
   top.textContent = 'From the top';
   top.addEventListener('click', () => {
-    viewer.currentPageNumber = 1;
+    if (!book) viewer.currentPageNumber = 1;
     el.container.scrollTop = 0;
     el.say.hidden = true;
   });
-  say(['Back where you were: ', bold(`page ${at}`), top], 6000);
+  say(['Back where you were: ', bold(`${book ? 'chapter' : 'page'} ${at}`), top], 6000);
 }
 el.pip.addEventListener('click', () => {
   if (live) { hideSay(); return; }
-  if (!doc) return;
+  if (!doc && !book) return;
   say([where.page, where.rest], 0);
   live = true;
   el.pip.setAttribute('aria-expanded', 'true');
@@ -409,6 +466,10 @@ eventBus.on('pagechanging', () => { if (live) showWhere(); });
 // --- toolbar -------------------------------------------------------------------------
 
 const zoom = (factor) => {
+  if (book) {
+    el.zoomValue.textContent = `${Math.round(book.zoom(factor) * 100)}%`;
+    return;
+  }
   fitting = false;
   viewer.currentScale = Math.min(8, Math.max(0.25, viewer.currentScale * factor));
 };
@@ -421,10 +482,11 @@ el.more.addEventListener('click', () => api.menu());
 el.page.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter') return;
   const n = Number(el.page.value);
-  if (doc && Number.isInteger(n) && n >= 1 && n <= doc.numPages) viewer.currentPageNumber = n;
+  if (book && Number.isInteger(n) && n >= 1 && n <= book.chapters) book.goTo(n);
+  else if (doc && Number.isInteger(n) && n >= 1 && n <= doc.numPages) viewer.currentPageNumber = n;
   el.page.blur();
 });
-el.page.addEventListener('blur', () => { el.page.value = String(viewer.currentPageNumber || ''); });
+el.page.addEventListener('blur', () => { el.page.value = String(book ? book.current() : viewer.currentPageNumber || ''); });
 
 // Pinch on a trackpad arrives as Ctrl + wheel.
 el.container.addEventListener('wheel', (event) => {
@@ -442,10 +504,15 @@ function openFind() {
 }
 function closeFind() {
   el.findbar.hidden = true;
-  eventBus.dispatch('findbarclose', { source: null });
+  if (book) book.findClose();
+  else eventBus.dispatch('findbarclose', { source: null });
   el.container.focus();
 }
 function find(type, findPrevious = false) {
+  if (book) {
+    showCount(book.find(el.findInput.value, type === 'again', findPrevious));
+    return;
+  }
   eventBus.dispatch('find', {
     source: null, type, query: el.findInput.value, caseSensitive: false, entireWord: false,
     highlightAll: true, findPrevious, matchDiacritics: false,
@@ -485,6 +552,14 @@ el.viewer.addEventListener('contextmenu', async (event) => {
   showChoice(event.clientX, event.clientY, hit, page);
 });
 
+el.container.addEventListener('contextmenu', (event) => {
+  if (!book || !isNight()) return;
+  const hit = book.imageAt(event.target);
+  if (!hit) return;
+  event.preventDefault();
+  showChoice(event.clientX, event.clientY, hit, null);
+});
+
 // A small menu of our own, so the choice reads in the reader's words.
 const choice = document.createElement('div');
 choice.className = 'choice';
@@ -499,7 +574,8 @@ function showChoice(x, y, hit, page) {
     images[hit.id] = kind;
     api.setImage(hit.id, kind);
     choice.hidden = true;
-    darkener.refresh(page);
+    if (book) book.rejudge();
+    else darkener.refresh(page);
   });
   choice.replaceChildren(button);
   choice.hidden = false;
