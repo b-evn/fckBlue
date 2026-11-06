@@ -126,8 +126,9 @@ function trackPercent(value, min, max) {
   return ((value - min) / (max - min)) * 100;
 }
 
-function minBrightnessPercent() {
-  return percent(state && state.minBrightness ? state.minBrightness : 0.2);
+// A display without a backlight to set stops at the floor Windows puts on gamma.
+function displayFloor(display) {
+  return percent(display.minBrightness || 0.2);
 }
 
 function modeLabel(id) {
@@ -292,7 +293,7 @@ function renderSchedule() {
 
 function displayPercent(display) {
   const stored = state.config.brightness[display.key];
-  return percent(typeof stored === 'number' ? stored : 1);
+  return Math.max(displayFloor(display), percent(typeof stored === 'number' ? stored : 1));
 }
 
 function setBrightness(key, pct) {
@@ -316,10 +317,11 @@ function scheduleDim() {
 function paintDisplayRow(row, pct) {
   const slider = row.querySelector('.range');
   slider.value = String(pct);
-  slider.style.setProperty('--pct', `${trackPercent(pct, minBrightnessPercent(), 100)}%`);
+  const floor = Number(slider.min);
+  slider.style.setProperty('--pct', `${trackPercent(pct, floor, 100)}%`);
   row.querySelector('output').textContent = `${pct}%`;
   const screen = el.desk.querySelector(`[data-key="${CSS.escape(row.dataset.key)}"]`);
-  const lit = Math.max(minBrightnessPercent(), pct * scheduleDim()) / 100;
+  const lit = Math.max(floor, pct * scheduleDim()) / 100;
   if (screen) screen.style.setProperty('--lit', String(0.08 + 0.32 * lit));
 }
 
@@ -351,7 +353,7 @@ function buildDisplayRow(display) {
   slider.className = 'range neutral';
   slider.id = id;
   slider.type = 'range';
-  slider.min = String(minBrightnessPercent());
+  slider.min = String(displayFloor(display));
   slider.max = '100';
   slider.step = '1';
   slider.addEventListener('pointerdown', () => { draggingBrightness = display.key; });
@@ -411,7 +413,7 @@ function buildDesk(displays) {
 
 function renderBrightness() {
   const { displays } = state;
-  const signature = displays.map((d) => `${d.key}|${d.label}|${d.primary}|${d.x}|${d.width}|${d.height}`).join(' / ');
+  const signature = displays.map((d) => `${d.key}|${d.label}|${d.primary}|${d.x}|${d.width}|${d.height}|${d.minBrightness}`).join(' / ');
   // Only rebuild when a monitor actually arrives, leaves or moves.
   if (signature !== displaysSignature) {
     displaysSignature = signature;
@@ -427,7 +429,7 @@ function renderBrightness() {
       ? `${displays.length} displays, as they sit on your desk`
       : displays.length === 1 ? 'One display' : '';
   }
-  el.brightnessFloor.textContent = `${minBrightnessPercent()}%`;
+  if (displays.length) el.brightnessFloor.textContent = `${Math.min(...displays.map(displayFloor))}%`;
   el.linkDisplays.hidden = displays.length < 2;
   el.linkDisplays.setAttribute('aria-pressed', String(linked));
   el.resetBrightness.hidden = !displays.some((d) => displayPercent(d) < 100);

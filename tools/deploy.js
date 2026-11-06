@@ -37,5 +37,17 @@ if (!raw.includes('hasCliArgs')) {
 console.log('installed asar verified at ' + fs.statSync(installed).mtime.toISOString());
 
 const exe = path.join(process.env.LOCALAPPDATA, 'Programs', 'fckBlue', 'fckBlue.exe');
-cp.spawn(exe, [], { detached: true, stdio: 'ignore' }).unref();
-console.log('relaunched');
+// Run from an Electron-hosted terminal, this variable would make the app start as
+// plain Node, reject its arguments and exit.
+const env = { ...process.env };
+delete env.ELECTRON_RUN_AS_NODE;
+cp.spawn(exe, ['--hidden'], { detached: true, stdio: 'ignore', env }).unref();
+// A spawn succeeds even if the app dies straight after, so look again.
+setTimeout(() => {
+  const list = cp.execSync('tasklist /FI "IMAGENAME eq fckBlue.exe"').toString();
+  if (!list.includes('fckBlue.exe')) {
+    console.error('fckBlue exited right after launch');
+    process.exit(4);
+  }
+  console.log('relaunched');
+}, 3000);

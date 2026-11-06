@@ -7,10 +7,12 @@
 // possible at all. It is desktop-wide: one effect covers every monitor, and there
 // is no per-display variant of it.
 //
-// Brightness: per-display gamma ramps, the only stage that can differ between
-// monitors. The two compose, so they do not fight. If the Magnification API is
-// missing, the grade falls back into the gamma stage and rides the same ramps,
-// so there is still only ever one writer per display.
+// Brightness: the monitor's own backlight over DDC/CI where it answers (see
+// backlight.js), otherwise a per-display gamma ramp, which Windows will not take
+// below half. Both can differ between monitors, and they compose with the grade,
+// so they do not fight. If the Magnification API is missing, the grade falls back
+// into the gamma stage and rides the same ramps, so there is still only ever one
+// writer per display.
 //
 // macOS ('quartz'): every display's transfer table carries the per-channel grade
 // and its brightness together.
@@ -26,6 +28,10 @@ const { MIN_BRIGHTNESS } = require('../store');
 
 const MAC = process.platform === 'darwin';
 const displays = require(MAC ? './displays-mac' : './displays-win');
+const backlight = MAC ? null : require('./backlight');
+// The backlight follows the schedule's dim in steps this big: a monitor may save
+// every write to its own storage, and a glide would otherwise write all evening.
+const DIM_STEP = 0.05;
 const NEUTRAL = [1, 1, 1];
 // Long enough to read as a deliberate fade, short enough to be done before you
 // look twice. 25 matrix writes a second for five seconds costs nothing.
@@ -55,9 +61,13 @@ function loadMagnification() {
   if (!api.initialize()) throw new Error('MagInitialize failed');
   return api;
 }
-function refreshDisplays() {
+// display.backlight: true once DDC/CI answers, false if it did not, undefined until
+// asked. forget is for when a monitor came or went, as a new one may reuse a name.
+function refreshDisplays({ forget = false } = {}) {
+  const known = new Map(state.displays.map((d) => [d.key, d.backlight]));
   try {
     state.displays = displays.list();
+    if (!forget) for (const display of state.displays) display.backlight = known.get(display.key);
   } catch (err) {
     state.displays = [];
     state.error = state.error || 'Could not enumerate displays (' + err.message + ')';
@@ -91,6 +101,19 @@ function brightnessOf(config, key, dim) {
   const value = config.brightness ? config.brightness[key] : undefined;
   const own = typeof value === 'number' ? value : 1;
   return dim < 1 ? Math.max(MIN_BRIGHTNESS, own * dim) : own;
+}
+// The ramp's share of a display's brightness. The backlight carries all of it where
+// it can. Neutral while still asking, so a level already held by the monitor is not
+// dimmed a second time.
+function rampBrightness(config, display, dim) {
+  return display.backlight === false ? brightnessOf(config, display.key, dim) : 1;
+}
+// The backlight's share: all of it, schedule's dim included, in steps while dimmed.
+function backlightLevel(config, key) {
+  const dim = typeof config.dim === 'number' ? config.dim : 1;
+  const level = brightnessOf(config, key, dim);
+  if (dim >= 1) return level;
+  return Math.max(MIN_BRIGHTNESS, Math.round(level / DIM_STEP) * DIM_STEP);
 }
 // What a config asks the screen to show: the grade, the gains the gamma stage
 // would carry if the colour effect fails mid-session, and the schedule's dim.
@@ -130,7 +153,7 @@ function writeFrame(frame, config, opts) {
   const gains = gainsForFrame(frame, colourOk);
   let gammaOk = true;
   for (const display of state.displays) {
-    const brightness = brightnessOf(config, display.key, frame.dim);
+    const brightness = rampBrightness(config, display, frame.dim);
     if (force || !displays.matches(display.key, gains, brightness)) {
       gammaOk = displays.apply(display.key, gains, brightness) && gammaOk;
     }
@@ -220,6 +243,33 @@ function reassert(config) {
   liveConfig = config;
   return writeFrame(current, config);
 }
+// Brings each backlight to its level, and learns which monitors have one. It reads
+// first and writes only a difference, so running it often wears nothing. A display
+// with no saved level hands its current one to adopt, rather than jumping to 100%.
+// Resolves false if any monitor failed and is worth asking again.
+async function syncBacklight(getConfig, adopt) {
+  if (!backlight) return true;
+  let settled = true;
+  for (const display of state.displays) {
+    const handle = displays.handleFor(display.key);
+    const level = handle ? await backlight.read(handle) : null;
+    if (!level) {
+      // A monitor that has answered before is asleep or busy, not incapable.
+      if (display.backlight !== true) display.backlight = false;
+      settled = false;
+      continue;
+    }
+    display.backlight = true;
+    const config = getConfig();
+    if (typeof config.brightness[display.key] !== 'number') {
+      adopt(display.key, level.current / level.max);
+      continue;
+    }
+    const target = Math.round(backlightLevel(config, display.key) * level.max);
+    if (level.current !== target && !(await backlight.write(handle, target))) settled = false;
+  }
+  return settled;
+}
 function reset() {
   stopFade();
   const neutral = matrixFor('normal', 1);
@@ -259,4 +309,8 @@ function shutdown() {
   }
 }
 
-module.exports = { init, apply, sync, reassert, reset, shutdown, refreshDisplays, state, TRANSITION_MS };
+module.exports = {
+  init, apply, sync, reassert, syncBacklight, reset, shutdown, refreshDisplays, state, TRANSITION_MS,
+  // The lowest a display without a backlight to set can go.
+  GAMMA_FLOOR: MAC ? MIN_BRIGHTNESS : displays.GAMMA_FLOOR,
+};

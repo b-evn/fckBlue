@@ -55,9 +55,9 @@ Some content is better darkened where it lives. Once:
 </picture>
 
 - **Schedule.** Shape the day as a curve. Each point sets a mode and a strength, and after it the screen either holds or glides smoothly to the next point, wrapping past midnight. Click the line to add a point, drag it to move it, and scroll to zoom in on a busy evening. A manual pick stands until the next point.
-- **Brightness.** A slider for each monitor, laid out the way your monitors sit on the desk. It dims in software through the gamma ramp, so it also works on monitors without a backlight API. It never goes below 20%.
+- **Brightness.** A slider for each monitor, laid out the way your monitors sit on the desk. On Windows it sets the monitor's own backlight over DDC/CI, which the monitor keeps through a reboot, the sign-in screen and quitting. A monitor that does not answer DDC/CI (most laptop panels, or DDC/CI off in the monitor's menu) dims through the gamma ramp instead, and Windows refuses a ramp below half, so its slider stops at 50%. Otherwise it never goes below 20%.
 - **Reading.** Where you left off, one click from going back, and everything you read lately with how far you got, finished ones faded. A book or PDF opened from a link stays here by its link and is fetched again when you pick it. Also the ink for night pages, and fckBlue as your PDF reader. Hover a row to forget it, or forget it all. It is all kept on the device, nowhere else.
-- **Settings.** Graphite or Bone theme, run at login, start in the tray (or the menu bar). On startup, your last mode and per-monitor brightness are applied before the desktop appears.
+- **Settings.** Graphite or Bone theme, run at login, start in the tray (or the menu bar). On Windows, run at login is a Task Scheduler logon task, which skips the ten seconds Windows holds Run key entries back after sign-in. On startup, your last mode and per-monitor brightness are applied before the desktop appears.
 
 ## Command line
 

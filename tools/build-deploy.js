@@ -6,6 +6,8 @@ const steps = [
   ['syntax check filter', 'node --check src/screen/filter.js'],
   ['syntax check main', 'node --check src/main.js'],
   ['schedule semantics test', 'node tools/test-schedule.js'],
+  ['config save test', 'node tools/test-store.js'],
+  ['brightness split test', 'node tools/test-filter.js'],
   ['build installer', 'npm run dist'],
   ['install and relaunch', 'node tools/deploy.js'],
 ];

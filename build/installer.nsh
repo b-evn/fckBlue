@@ -13,6 +13,11 @@
 !macroend
 
 !macro customUnInstall
+  ; The logon task lives outside the install folder. An update keeps it: the new
+  ; version rewrites it on launch.
+  ${ifNot} ${isUpdated}
+    nsExec::Exec 'schtasks /delete /tn "fckBlue" /f'
+  ${endIf}
   DeleteRegValue HKCU "Software\RegisteredApplications" "fckBlue"
   DeleteRegKey HKCU "Software\fckBlue\Capabilities"
   DeleteRegKey HKCU "Software\Classes\fckBlue.pdf"

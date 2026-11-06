@@ -13,6 +13,7 @@ const night = require('./night');
 const appearanceControl = require('./appearance');
 const reader = require('./reader');
 const sun = require('./sun');
+const loginItem = require('./loginitem');
 
 // The reader's own scheme has to be declared before the app is ready.
 reader.registerScheme();
@@ -38,6 +39,8 @@ const NIGHT_TICK_MS = 15000;
 // How long after launch or wake the watchdog writes outright instead of trusting
 // the readback. Long enough to outlast a slow sign-in and everything it starts.
 const SETTLE_MS = 3 * 60 * 1000;
+// How often a monitor that did not answer DDC/CI is asked again while settling.
+const BACKLIGHT_RETRY_MS = 10000;
 
 let win = null;
 let tray = null;
@@ -45,7 +48,9 @@ let timer = null;
 let watchdog = null;
 let nightTimer = null;
 let settleUntil = 0;
-let quitting = false;
+let backlightBusy = false;
+let backlightAgain = false;
+let backlightRetryAt = Infinity;
 // A launch carrying a CLI command starts hidden, so terminal use never pops
 // the window open. The flags are tested inline because hasCliArgs reads
 // CLI_FLAGS, which is declared further down; calling it this early would be
@@ -59,8 +64,10 @@ function pushState() {
   const payload = {
     config: store.get(),
     modes: MODE_LIST,
-    displays: filter.state.displays,
-    minBrightness: store.MIN_BRIGHTNESS,
+    displays: filter.state.displays.map((display) => ({
+      ...display,
+      minBrightness: display.backlight === false ? filter.GAMMA_FLOOR : store.MIN_BRIGHTNESS,
+    })),
     backend: filter.state.backend,
     error: filter.state.error,
     version: app.getVersion(),
@@ -86,6 +93,36 @@ function applyCurrent({ animate = false } = {}) {
 function settle() {
   settleUntil = Date.now() + SETTLE_MS;
   applyCurrent();
+  syncBacklight();
+}
+
+// One pass at a time, since DDC/CI commands must not overlap. A change arriving
+// mid-pass runs one more when it ends, which is what paces a dragged slider.
+async function syncBacklight() {
+  if (backlightBusy) {
+    backlightAgain = true;
+    return;
+  }
+  backlightBusy = true;
+  let settled = true;
+  do {
+    backlightAgain = false;
+    settled = await filter.syncBacklight(frameConfig, (key, value) => {
+      store.save({ brightness: { ...store.get().brightness, [key]: value } });
+    });
+  } while (backlightAgain);
+  backlightBusy = false;
+  backlightRetryAt = settled ? Infinity : Date.now() + BACKLIGHT_RETRY_MS;
+  // What the monitors answered decides who carries the dimming.
+  applyCurrent();
+  pushState();
+}
+
+function setBrightness(patch) {
+  store.save({ brightness: { ...store.get().brightness, ...patch } });
+  applyCurrent();
+  syncBacklight();
+  pushState();
 }
 
 // --- command line -----------------------------------------------------------
@@ -213,9 +250,7 @@ function applyCliArgs(argv) {
     if (value !== undefined) {
       const patch = {};
       for (const display of filter.state.displays) patch[display.key] = value;
-      store.save({ brightness: { ...store.get().brightness, ...patch } });
-      applyCurrent();
-      pushState();
+      setBrightness(patch);
     }
   }
 
@@ -362,6 +397,7 @@ timer = scheduler.create({
   onDim: () => {
     if (!booted) return;
     applyCurrent({ animate: true });
+    syncBacklight();
     pushState();
   },
 });
@@ -399,11 +435,10 @@ function createWindow(trayBounds) {
     if (!startedHidden) showWindow(trayBounds);
   });
 
-  // Closing parks the app in the tray; the filter is the point, not the window.
-  win.on('close', (event) => {
-    if (quitting) return;
-    event.preventDefault();
-    win.hide();
+  // Closing parks the app in the tray; the filter is the point, not the window. It
+  // really closes, because a merely hidden renderer keeps its memory for good.
+  win.on('closed', () => {
+    win = null;
   });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -460,7 +495,7 @@ function toggleWindow(trayBounds) {
     createWindow(trayBounds);
     return;
   }
-  if (win.isVisible() && win.isFocused()) return win.hide();
+  if (win.isVisible() && win.isFocused()) return win.close();
   showWindow(trayBounds);
 }
 
@@ -576,14 +611,19 @@ function applyLaunchAgent(runAtLogin, args) {
   }
 }
 
-function applyLoginItem() {
+async function applyLoginItem() {
   const { runAtLogin, startHidden } = store.get().startup;
-  const args = startHidden ? ['--hidden'] : [];
-  if (MAC) return applyLaunchAgent(runAtLogin, args);
-  app.setLoginItemSettings(app.isPackaged
-    ? { openAtLogin: runAtLogin, name: 'f*ckBlue', args }
-    // Unpackaged, execPath is electron.exe, so it needs to be told what to run.
-    : { openAtLogin: runAtLogin, name: 'f*ckBlue', path: process.execPath, args: [app.getAppPath(), ...args] });
+  const hidden = startHidden ? ['--hidden'] : [];
+  if (MAC) return applyLaunchAgent(runAtLogin, hidden);
+  // Unpackaged, execPath is electron.exe, so it needs to be told what to run.
+  const args = app.isPackaged ? hidden : [app.getAppPath(), ...hidden];
+  const taskOk = await loginItem.set(runAtLogin, process.execPath, args);
+  // The Run key is only the fallback. Exactly one of the two may fire, or the app
+  // launches twice. fckBlue is the entry older versions registered.
+  app.setLoginItemSettings({ openAtLogin: false, name: 'fckBlue' });
+  app.setLoginItemSettings({
+    openAtLogin: runAtLogin && !taskOk, name: 'f*ckBlue', path: process.execPath, args,
+  });
 }
 
 // --- ipc ------------------------------------------------------------------
@@ -624,8 +664,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('brightness:set', (_e, { key, value }) => {
-    store.save({ brightness: { ...store.get().brightness, [key]: value } });
-    applyCurrent();
+    setBrightness({ [key]: value });
     return pushState();
   });
 
@@ -655,7 +694,7 @@ function registerIpc() {
     return said;
   });
 
-  ipcMain.on('window:hide', () => win && win.hide());
+  ipcMain.on('window:hide', () => win && win.close());
   ipcMain.on('window:minimize', () => win && win.minimize());
   ipcMain.on('app:quit', () => app.quit());
 }
@@ -729,6 +768,7 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     // The default colour set goes on before anything else gets a look in.
     applyCurrent();
     timer.start();
+    syncBacklight();
 
     // First launch carrying a command, or a handoff that arrived mid-boot:
     // the store is loaded now, so it is safe to apply either way.
@@ -751,8 +791,12 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     // While settling it writes every tick, because the readback can miss a reset.
     settleUntil = Date.now() + SETTLE_MS;
     watchdog = setInterval(() => {
-      if (Date.now() < settleUntil) filter.reassert(frameConfig());
-      else filter.sync(frameConfig());
+      if (Date.now() >= settleUntil) {
+        filter.sync(frameConfig());
+        return;
+      }
+      filter.reassert(frameConfig());
+      if (Date.now() >= backlightRetryAt) syncBacklight();
     }, WATCHDOG_MS);
 
     powerMonitor.on('resume', settle);
@@ -765,22 +809,19 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     nightTick();
 
     // A monitor arriving or leaving changes which ramps there are to write.
-    const displaysChanged = () => {
-      filter.refreshDisplays();
+    const displaysChanged = (options) => {
+      filter.refreshDisplays(options);
       applyCurrent();
+      syncBacklight();
       pushState();
     };
-    screen.on('display-added', displaysChanged);
-    screen.on('display-removed', displaysChanged);
-    screen.on('display-metrics-changed', displaysChanged);
+    screen.on('display-added', () => displaysChanged({ forget: true }));
+    screen.on('display-removed', () => displaysChanged({ forget: true }));
+    screen.on('display-metrics-changed', () => displaysChanged());
   });
 
   app.on('window-all-closed', () => {
     // Deliberately empty: the tray keeps the filter alive.
-  });
-
-  app.on('before-quit', () => {
-    quitting = true;
   });
 
   // Anything that throws here strands the process with the screen still tinted,

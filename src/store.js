@@ -170,10 +170,22 @@ let config = sanitize(DEFAULTS);
 
 function load() {
   file = path.join(app.getPath('userData'), 'config.json');
+  config = sanitize(DEFAULTS);
+  let text;
   try {
-    config = sanitize(JSON.parse(fs.readFileSync(file, 'utf8')));
+    text = fs.readFileSync(file, 'utf8');
   } catch {
-    config = sanitize(DEFAULTS); // first run, or a config we can no longer read
+    return config; // first run
+  }
+  try {
+    config = sanitize(JSON.parse(text));
+  } catch {
+    // The next save would overwrite it, so keep a copy to recover by hand.
+    try {
+      fs.writeFileSync(`${file}.corrupt`, text);
+    } catch {
+      /* nothing more to try */
+    }
   }
   return config;
 }
@@ -189,8 +201,18 @@ function flush() {
   clearTimeout(writeTimer);
   writeTimer = null;
   if (!file) return;
+  // Written aside and renamed over, so a crash or power cut mid-save can only ever
+  // leave the old file or the new one, never half of one.
+  const temp = `${file}.tmp`;
   try {
-    fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
+    const fd = fs.openSync(temp, 'w');
+    try {
+      fs.writeSync(fd, `${JSON.stringify(config, null, 2)}\n`);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temp, file);
   } catch {
     /* a read-only profile should not take the app down */
   }

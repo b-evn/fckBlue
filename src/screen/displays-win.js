@@ -14,8 +14,13 @@ const { screen } = require('electron');
 const RAMP_LENGTH = 768; // 3 channels x 256 entries
 const MONITORINFOF_PRIMARY = 1;
 const MONITOR_DEFAULTTONEAREST = 2;
+// Windows refuses a whole ramp if any channel falls further below identity than
+// this (0.498 passes, 0.495 fails), unless GdiIcmGammaRange is set system-wide.
+const GAMMA_FLOOR = 0.5;
 
 let api = null;
+// Device name to HMONITOR, as of the last list().
+let handles = new Map();
 
 function load() {
   if (api) return api;
@@ -63,7 +68,7 @@ function deviceNameFor(display) {
     rcMonitor: {}, rcWork: {}, dwFlags: 0, szDevice: '',
   };
   if (!getMonitorInfo(handle, info)) return null;
-  return { device: info.szDevice, primary: (info.dwFlags & MONITORINFOF_PRIMARY) === MONITORINFOF_PRIMARY };
+  return { device: info.szDevice, handle, primary: (info.dwFlags & MONITORINFOF_PRIMARY) === MONITORINFOF_PRIMARY };
 }
 
 // The device name doubles as the config key, so a monitor keeps its brightness
@@ -71,11 +76,13 @@ function deviceNameFor(display) {
 function list() {
   const seen = new Set();
   const displays = [];
+  handles = new Map();
 
   for (const display of screen.getAllDisplays()) {
     const found = deviceNameFor(display);
     if (!found || seen.has(found.device)) continue;
     seen.add(found.device);
+    handles.set(found.device, found.handle);
     // Electron hands back the monitor's actual model name on Windows.
     const fallback = `Display ${displays.length + 1}`;
     displays.push({
@@ -94,6 +101,10 @@ function list() {
   return displays;
 }
 
+function handleFor(device) {
+  return handles.get(device) || null;
+}
+
 function withDC(device, fn) {
   const { createDC, deleteDC } = load();
   const hdc = createDC(device, null, null, null);
@@ -109,7 +120,7 @@ function withDC(device, fn) {
 function buildRamp(gains, brightness) {
   const ramp = new Uint16Array(RAMP_LENGTH);
   for (let c = 0; c < 3; c++) {
-    const scale = gains[c] * brightness;
+    const scale = Math.max(GAMMA_FLOOR, gains[c] * brightness);
     for (let i = 0; i < 256; i++) {
       ramp[c * 256 + i] = Math.min(65535, Math.max(0, Math.round(i * 257 * scale)));
     }
@@ -142,4 +153,4 @@ function reset(device) {
   return apply(device, [1, 1, 1], 1);
 }
 
-module.exports = { list, apply, matches, reset, buildRamp };
+module.exports = { list, handleFor, apply, matches, reset, buildRamp, GAMMA_FLOOR };
