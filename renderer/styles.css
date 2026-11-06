@@ -139,9 +139,18 @@ body[data-mood="mono"] .glyph-mood[data-for="mono"] { display: block; }
 .icon-button:hover { background: var(--raised); color: var(--text); }
 [data-platform="mac"] #minimize { display: none; }
 .icon-button[aria-pressed="true"] { background: var(--raised-strong); color: var(--text); }
-.icon-button svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-#settings svg { width: 14px; height: 14px; stroke-width: 1.7; }
 #close:hover { background: rgba(255, 45, 45, 0.16); color: var(--text); }
+
+/* Every icon is a 16-unit symbol from index.html. --icon sets the size in px, and the
+   stroke scales against it so the line lands near 1.35px at any size. */
+.icon {
+  --icon: 16;
+  flex: none;
+  width: calc(var(--icon) * 1px); height: calc(var(--icon) * 1px);
+  fill: none; stroke: currentColor;
+  stroke-width: calc(21.6 / var(--icon));
+  stroke-linecap: round; stroke-linejoin: round;
+}
 
 /* section tabs ------------------------------------------------------------ */
 
@@ -369,7 +378,7 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 .peek-ribbon[data-off] { opacity: 0.4; }
 .peek-ribbon svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 
-.peek-chevron { width: 12px; height: 12px; fill: none; stroke: var(--faint); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.peek-chevron { --icon: 14; color: var(--faint); }
 
 /* fields + sliders -------------------------------------------------------- */
 
@@ -570,7 +579,7 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 }
 .zoom-out[data-shown] { opacity: 1; transform: none; pointer-events: auto; }
 .zoom-out:hover { color: var(--text); }
-.zoom-out svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.zoom-out .icon { --icon: 14; }
 
 .drag-tag {
   transform: translateX(-50%);
@@ -615,6 +624,7 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
   box-shadow: inset 0 1px 0 var(--sheen);
 }
 .stepper .icon-button { width: 24px; height: 26px; border-radius: 6px; }
+.stepper .icon { --icon: 14; }
 .point-time {
   width: 46px;
   border: 0;
@@ -655,7 +665,7 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
   transition: color 140ms ease, background 140ms ease, box-shadow 140ms ease;
 }
 .seg button:hover { color: var(--text); }
-.seg button svg { width: 14px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.seg button .icon { --icon: 14; }
 .seg button[aria-pressed="true"] {
   background: var(--raised-strong); color: var(--text);
   box-shadow: inset 0 1px 0 var(--sheen), 0 1px 2px var(--shadow);
@@ -711,7 +721,7 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 }
 .chip-button:hover { color: var(--text); border-color: var(--line-strong); }
 .chip-button[aria-pressed="true"] { color: var(--window); background: var(--text); border-color: var(--text); }
-.chip-button svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.chip-button .icon { --icon: 14; }
 .chip-button[hidden] { display: none; }
 
 /* The desk, drawn to scale, each screen lit as bright as it is set. */
