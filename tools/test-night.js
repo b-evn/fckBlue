@@ -71,5 +71,25 @@ check(a.enabled && a.owner.found === 'light' && a.handled === '2026-11-06', 'app
 const junk = store.sanitize({ appearance: { enabled: 'yes', owner: { set: 'blue' }, handled: 'tonight' } }).appearance;
 check(!junk.enabled && junk.owner === null && junk.handled === null, 'junk appearance state is dropped');
 
+// --- the sun ----------------------------------------------------------------------
+
+const sun = require('../src/sun');
+const berlin = sun.placeFor('Europe/Berlin');
+check(berlin && berlin.name === 'Berlin', 'a place from the time zone');
+check(sun.placeFor('Mars/Olympus_Mons') === null, 'an unknown zone has no place');
+// Sunsets agree with published times to within a few minutes; the minute
+// depends on the machine's own time zone, so it is checked as UTC-free length.
+const june = sun.sunsetMinute(new Date(2026, 5, 21), berlin);
+const december = sun.sunsetMinute(new Date(2026, 11, 21), berlin);
+check(june - december > 290 && june - december < 340, `Berlin's midsummer sunset is about five hours later than midwinter's (${Math.round(june - december)} min)`);
+check(sun.sunsetMinute(new Date(2026, 5, 21), sun.placeFor('Arctic/Longyearbyen')) === null, 'the midnight sun has no sunset');
+const start = sun.nightStart(new Date(2026, 10, 6), berlin, 30);
+check(/^\d{2}:\d[05]$/.test(start), `a sunset start lands on a five-minute step (${start})`);
+
+const anchored = store.sanitize({ schedule: { points: [{ id: 'a', time: '07:00', mode: 'normal' }], night: { start: '17:00', end: '07:00', sunset: { offset: 999 } } } }).schedule.night;
+check(anchored.sunset.offset === 240, `an offset is held to four hours after sunset (${anchored.sunset.offset})`);
+const plain = store.sanitize({ schedule: { points: [{ id: 'a', time: '07:00', mode: 'normal' }], night: { start: '22:00', end: '07:00', sunset: 'yes' } } }).schedule.night;
+check(plain.sunset === undefined, 'junk is no anchor');
+
 if (failed) process.exit(1);
 console.log('night: all checks passed');

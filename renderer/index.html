@@ -168,6 +168,8 @@
     <symbol id="i-remove" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5V3.25C6 2.56 6.56 2 7.25 2h1.5C9.44 2 10 2.56 10 3.25V4.5M3.75 4.5l.62 8.18A1.5 1.5 0 0 0 5.87 14h4.26a1.5 1.5 0 0 0 1.5-1.32l.62-8.18M6.75 7.25V11M9.25 7.25V11" /></symbol>
     <!-- Two of Pip's eye pills, linked. -->
     <symbol id="i-link" viewBox="0 0 16 16"><rect x="1.5" y="5" width="8" height="6" rx="3" /><rect x="6.5" y="5" width="8" height="6" rx="3" /></symbol>
+    <!-- The sun just touching the horizon: Night starting at sunset. -->
+    <symbol id="i-sunset" viewBox="0 0 16 16"><path d="M2 11.5h12M4.75 11.5a3.25 3.25 0 0 1 6.5 0M8 3.25v1.5M3.4 5.4l1.05 1.05M12.6 5.4l-1.05 1.05M4.5 13.75h7" /></symbol>
   </svg>
 
   <header class="titlebar">
@@ -379,6 +381,16 @@
         <div class="group-head">
           <h2 class="group-title">Night</h2>
           <span class="night-times">
+            <button class="sun-toggle" id="night-sun" type="button" aria-pressed="false" aria-label="Start at sunset" hidden><svg class="icon" aria-hidden="true"><use href="#i-sunset" /></svg></button>
+            <select class="night-offset" id="night-offset" aria-label="How long after sunset" hidden>
+              <option value="-30">Sunset −30m</option>
+              <option value="0">At sunset</option>
+              <option value="30">Sunset +30m</option>
+              <option value="60">Sunset +1h</option>
+              <option value="90">Sunset +1½h</option>
+              <option value="120">Sunset +2h</option>
+              <option value="180">Sunset +3h</option>
+            </select>
             <input class="point-time" id="night-start" type="time" aria-label="Night starts" />
             <span aria-hidden="true">–</span>
             <input class="point-time" id="night-end" type="time" aria-label="Night ends" />

@@ -851,6 +851,26 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 /* A group title with its own control at the end of the line. */
 .group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: -2px; }
 
+/* Night can start with the sun: a toggle beside the start, and when it is on,
+   how long after sunset in place of a clock time. */
+.sun-toggle {
+  display: grid; place-items: center;
+  width: 24px; height: 22px; padding: 0;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: transparent; color: var(--faint); cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+.sun-toggle .icon { --icon: 14; }
+.sun-toggle:hover { color: var(--text); border-color: var(--line-strong); }
+.sun-toggle[aria-pressed="true"] { color: var(--window); background: var(--text); border-color: var(--text); }
+.night-offset {
+  height: 22px; padding: 0 6px;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--sunken); color: var(--text);
+  font: inherit; font-size: 11.5px;
+}
+.night-offset:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 1px; }
+
 /* Night's two times, side by side, in the group's title line. */
 .night-times { display: flex; align-items: center; gap: 4px; color: var(--faint); }
 .night-times .point-time {

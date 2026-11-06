@@ -71,6 +71,8 @@ const el = {
   startHiddenRow: $('start-hidden-row'),
   startHiddenSub: $('start-hidden-sub'),
   nightStart: $('night-start'),
+  nightSun: $('night-sun'),
+  nightOffset: $('night-offset'),
   nightEnd: $('night-end'),
   nightLook: $('night-look'),
   nightLookRow: $('night-look-row'),
@@ -452,6 +454,21 @@ function renderNight() {
   if (document.activeElement !== el.nightStart) el.nightStart.value = night.start;
   if (document.activeElement !== el.nightEnd) el.nightEnd.value = night.end;
 
+  // With the sun: the start is an offset from today's sunset where you are.
+  const { sun } = state;
+  const anchored = !!night.sunset;
+  el.nightSun.hidden = !sun.available;
+  el.nightSun.setAttribute('aria-pressed', String(anchored));
+  el.nightSun.dataset.tip = anchored
+    ? `Sunset in ${sun.place} today: ${sun.sunset || 'none'} · Night from ${night.start}`
+    : 'Start Night with the sun';
+  el.nightOffset.hidden = !anchored;
+  el.nightStart.hidden = anchored;
+  if (anchored && document.activeElement !== el.nightOffset) {
+    const nearest = [...el.nightOffset.options].reduce((a, o) => (Math.abs(o.value - night.sunset.offset) < Math.abs(a.value - night.sunset.offset) ? o : a));
+    el.nightOffset.value = nearest.value;
+  }
+
   const { available, status } = state.appearance;
   el.nightLookRow.hidden = !available;
   el.nightLook.checked = state.config.appearance.enabled;
@@ -638,6 +655,13 @@ for (const [input, edge] of [[el.nightStart, 'start'], [el.nightEnd, 'end']]) {
 }
 
 el.nightLook.addEventListener('change', () => api.setNightAppearance(el.nightLook.checked));
+
+el.nightSun.addEventListener('click', () => {
+  api.setSchedule({ night: { sunset: state.config.schedule.night.sunset ? null : { offset: 30 } } });
+});
+el.nightOffset.addEventListener('change', () => {
+  api.setSchedule({ night: { sunset: { offset: Number(el.nightOffset.value) } } });
+});
 
 el.runAtLogin.addEventListener('change', () => {
   api.setStartup({ runAtLogin: el.runAtLogin.checked });

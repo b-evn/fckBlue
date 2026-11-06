@@ -11,6 +11,7 @@ const store = require('./store');
 const scheduler = require('./scheduler');
 const night = require('./night');
 const appearanceControl = require('./appearance');
+const sun = require('./sun');
 const net = require('net');
 
 const MAC = process.platform === 'darwin';
@@ -62,6 +63,7 @@ function pushState() {
     scheduleDriving: timer ? timer.isDriving() : false,
     scheduleDim: timer ? timer.dim() : 1,
     appearance: { available: !!nightLook, status: nightLook ? nightLook.status() : 'off' },
+    sun: sunState(),
   };
   if (win && !win.isDestroyed()) win.webContents.send('state:changed', payload);
   return payload;
@@ -265,8 +267,49 @@ const nightLook = (() => {
   });
 })();
 
+// --- night by the sun ----------------------------------------------------------
+
+// Where the sun is reckoned from: the time zone you are in, so it follows you.
+function sunState() {
+  const place = sun.placeFor();
+  if (!place) return { available: false };
+  const minute = sun.sunsetMinute(new Date(), place);
+  return { available: true, place: place.name, sunset: minute === null ? null : sun.clock(minute) };
+}
+
+// A Night edit while Night follows the sun: a new start is an offset from today's
+// sunset, so dragging the edge or typing a time keeps the anchor.
+function anchorNight(next) {
+  const current = store.get().schedule.night;
+  const sunset = next.sunset === undefined ? current.sunset : next.sunset;
+  const out = { start: next.start || current.start, end: next.end || current.end };
+  if (!sunset) return out;
+  const place = sun.placeFor();
+  const minute = place && sun.sunsetMinute(new Date(), place);
+  if (minute === null || minute === undefined) return { ...out, sunset };
+  let offset = sunset.offset;
+  if (next.start && next.start !== current.start && next.sunset === undefined) {
+    offset = ((night.minutesOf(next.start) - minute + 720 + 1440) % 1440) - 720;
+  }
+  const clamped = Math.min(240, Math.max(-60, Math.round(offset / 5) * 5));
+  return { ...out, start: sun.nightStart(new Date(), place, clamped), sunset: { offset: clamped } };
+}
+
+// Once a tick: a sun-anchored start moves with the seasons, a few minutes at a time.
+function followSun() {
+  const n = store.get().schedule.night;
+  if (!n.sunset) return;
+  const place = sun.placeFor();
+  const start = place && sun.nightStart(new Date(), place, n.sunset.offset);
+  if (start && start !== n.start) {
+    store.save({ schedule: { ...store.get().schedule, night: { ...n, start } } });
+    pushState();
+  }
+}
+
 // The start or end of Night: the appearance follows.
 function nightTick() {
+  followSun();
   if (nightLook) nightLook.tick().then(pushState);
 }
 
@@ -488,6 +531,7 @@ function registerIpc() {
 
   ipcMain.handle('schedule:set', (_e, patch) => {
     const wasEnabled = store.get().schedule.enabled;
+    if (patch.night) patch = { ...patch, night: anchorNight(patch.night) };
     store.save({ schedule: { ...store.get().schedule, ...patch } });
     // Edits follow through while the schedule drives; flipping it on takes the screen now.
     timer.refresh({ fire: patch.enabled === true && !wasEnabled });

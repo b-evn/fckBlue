@@ -35,7 +35,7 @@ menu bar icon on a Mac) is Pip's silhouette, and its eyes change with the mode t
 
 A white page is mostly lit pixels. The same text light on dark gives off a fraction of the light, on top of Red only and dimming. fckBlue gets there by darkening content where its structure is known, never by flipping your whole screen.
 
-- **Night** is one dark band on the schedule, with two edges you drag (or set in Settings). Everything below follows it, and nothing happens by itself outside it. An edge sitting on a point moves with that point.
+- **Night** is one dark band on the schedule, with two edges you drag (or set in Settings). Everything below follows it, and nothing happens by itself outside it. An edge sitting on a point moves with that point. Night can also **start with the sun**: sunset plus an offset, worked out on the device from the time zone you are in, so it moves with the seasons and follows you when you travel. The morning end stays your own time.
 - **Dark appearance at night** (Settings) switches the system to dark for the night and back after. Every app and site with a dark mode then uses its own, photos untouched. fckBlue only ever puts back what it changed: switch it by hand in between and your choice stands for the rest of that night. Quitting puts it back too. On a Mac it asks for permission once, when you turn it on, never at night; if the permission is missing, the tray says so quietly.
 - **Brightness rides the curve.** Each schedule point has a brightness as well as a strength, held or glided the same way, and it multiplies each display's own setting. It keeps following the schedule even after you pick a colour by hand.
 

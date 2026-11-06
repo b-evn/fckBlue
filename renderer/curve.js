@@ -131,6 +131,7 @@ const Curve = (() => {
     // ignored, so a slow round trip never snaps a point back mid-drag.
     let pending = null;
     let night = { start: 22 * 60, end: 7 * 60 };
+    let sunsetOffset = null;
     let nightPending = null;
 
     const W = () => graph.clientWidth;
@@ -404,7 +405,9 @@ const Curve = (() => {
         const b = document.createElement('b');
         b.textContent = clock(night[hover.edge]);
         const span = document.createElement('span');
-        span.textContent = hover.edge === 'start' ? 'Night starts' : 'Night ends';
+        const after = sunsetOffset === null ? '' : sunsetOffset === 0 ? ' · at sunset'
+          : ` · sunset ${sunsetOffset > 0 ? '+' : '−'}${Math.abs(sunsetOffset)}m`;
+        span.textContent = hover.edge === 'start' ? `Night starts${after}` : 'Night ends';
         const em = document.createElement('em');
         em.textContent = 'Drag to move';
         readout.replaceChildren(b, span, em);
@@ -769,6 +772,7 @@ const Curve = (() => {
           const json = JSON.stringify(nightConfig);
           if (nightPending && (json === nightPending.json || Date.now() - nightPending.at > 1500)) nightPending = null;
           if (!nightPending && !(drag && drag.kind === 'night')) night = nightFromConfig(nightConfig);
+          sunsetOffset = nightConfig.sunset ? nightConfig.sunset.offset : null;
         }
         const json = JSON.stringify(config);
         if (pending) {

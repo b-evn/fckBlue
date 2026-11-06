@@ -122,6 +122,12 @@ function sanitizeSchedule(raw) {
   const span = schedule.night && TIME.test(schedule.night.start) && TIME.test(schedule.night.end)
     ? { start: schedule.night.start, end: schedule.night.end }
     : night.derive(points);
+  // Night may start with the sun: sunset plus an offset, from an hour before to
+  // four after, in five-minute steps. The morning end stays a time of your own.
+  const sunset = schedule.night && schedule.night.sunset;
+  if (sunset && Number.isFinite(Number(sunset.offset))) {
+    span.sunset = { offset: Math.min(240, Math.max(-60, Math.round(Number(sunset.offset) / 5) * 5)) };
+  }
   return { enabled: schedule.enabled === true, points, night: span };
 }
 
