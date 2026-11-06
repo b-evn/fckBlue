@@ -87,4 +87,20 @@ function gainsFor(modeId, intensity = 1) {
   return [m[0], m[6], m[12]].map((g) => Math.min(1, Math.max(0, g)));
 }
 
-module.exports = { IDENTITY, MODES, MODE_IDS, isMode, nextMode, matrixFor, gainsFor };
+// macOS splits a matrix in two: a per-channel curve its transfer tables can
+// carry, and whether to mix into grey, which only the system can do and only all
+// or nothing. Each curve is what the matrix does to a grey input on that channel,
+// which is exact once the screen is grey and exact for the per-channel modes.
+// Greyscale switches on halfway into the mix, so B&W turns grey from 25% and a
+// fade hands over at its midpoint.
+function transferFor(m) {
+  const curves = [R, G, B].map((c) => ({
+    scale: m[c] + m[5 + c] + m[10 + c],
+    offset: m[20 + c],
+  }));
+  // How much of green feeds red, against what full greyscale would feed it.
+  const mix = curves[R].scale > 1e-6 ? m[5 + R] / (LUMA[G] * curves[R].scale) : 0;
+  return { curves, grey: mix >= 0.5 };
+}
+
+module.exports = { IDENTITY, MODES, MODE_IDS, isMode, nextMode, matrixFor, gainsFor, transferFor };

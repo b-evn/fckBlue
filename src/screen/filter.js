@@ -1,4 +1,5 @@
-// Talks to Windows about screen colour and brightness, across two stages.
+// Talks to the OS about screen colour and brightness. On Windows that takes two
+// stages, below; on macOS one stage carries both (see displays-mac.js).
 //
 // Colour grade: the Magnification API's full-screen colour effect - the same
 // mechanism behind Windows' own Color Filters. It takes an arbitrary 5x5 matrix
@@ -11,20 +12,26 @@
 // missing, the grade falls back into the gamma stage and rides the same ramps,
 // so there is still only ever one writer per display.
 //
+// macOS ('quartz'): every display's transfer table carries the per-channel grade
+// and its brightness together, and the system greyscale switch does the one
+// thing a table cannot, mixing channels into grey.
+//
 // Colour changes can fade: apply(config, { animate: true }) eases the matrix from
 // whatever is on screen to the new target over TRANSITION_MS. The watchdog path
 // (sync) re-asserts the frame currently on screen, so it can never cut a fade
 // short by jumping straight to the target.
 
-const { matrixFor } = require('./matrix');
-const displays = require('./displays');
+const { matrixFor, transferFor } = require('./matrix');
+
+const MAC = process.platform === 'darwin';
+const displays = require(MAC ? './displays-mac' : './displays-win');
 const NEUTRAL = [1, 1, 1];
 // Long enough to read as a deliberate fade, short enough to be done before you
 // look twice. 25 matrix writes a second for five seconds costs nothing.
 const TRANSITION_MS = 5000;
 const FADE_TICK_MS = 40;
 const state = {
-  backend: 'none', // colour grade backend: 'magnification' or 'gamma' or 'none'
+  backend: 'none', // colour grade backend: 'magnification', 'gamma', 'quartz' or 'none'
   error: null,
   applied: null,
   displays: [],
@@ -57,8 +64,21 @@ function refreshDisplays() {
   return state.displays;
 }
 function init() {
+  if (MAC) {
+    refreshDisplays();
+    state.backend = state.displays.length ? 'quartz' : 'none';
+    // Greyscale would outlive us; the tables die with the process on their own.
+    process.on('exit', () => {
+      try {
+        displays.setGrey(false, true);
+      } catch {
+        // nothing left to do
+      }
+    });
+    return state;
+  }
   if (process.platform !== 'win32') {
-    state.error = 'fckBlue drives the Windows display pipeline; this OS is not supported.';
+    state.error = 'fckBlue drives the Windows and macOS display pipelines; this OS is not supported.';
     return state;
   }
   refreshDisplays();
@@ -85,10 +105,24 @@ function gainsForFrame(matrix, colourApplied) {
   if (colourApplied) return NEUTRAL;
   return [matrix[0], matrix[6], matrix[12]].map(clamp01);
 }
+// The macOS frame: one table per display holds the grade and the brightness.
+function writeQuartzFrame(matrix, config, force) {
+  const { curves, grey } = transferFor(matrix);
+  displays.setGrey(grey, force);
+  let ok = true;
+  for (const display of state.displays) {
+    const brightness = brightnessOf(config, display.key);
+    if (force || !displays.matches(display.key, curves, brightness)) {
+      ok = displays.apply(display.key, curves, brightness) && ok;
+    }
+  }
+  return ok;
+}
 // Writes one frame of colour plus the per-display ramps around it. This is the
 // only place that talks to the screen.
 function writeFrame(matrix, config, opts) {
   const force = !opts || opts.force !== false;
+  if (state.backend === 'quartz') return writeQuartzFrame(matrix, config, force);
   let colourOk = false;
   if (state.backend === 'magnification' && mag) {
     colourOk = mag.setEffect(new Float32Array(matrix));
@@ -139,7 +173,7 @@ function startFade(from, to) {
     timer: setInterval(fadeTick, FADE_TICK_MS),
   };
 }
-// Idempotent on purpose: Windows drops both the colour effect and custom gamma
+// Idempotent on purpose: the OS drops both the colour effect and custom gamma
 // ramps across various session events, so callers re-apply freely. animate=true
 // fades from the current screen to the new target instead of snapping there.
 function apply(config, opts) {
@@ -176,7 +210,7 @@ function sync(config) {
   }
   return apply(config, { force: false });
 }
-// Writes the frame on screen without asking Windows what is there. The GPU driver
+// Writes the frame on screen without asking the OS what is there. The GPU driver
 // can replace a ramp during sign-in while GetDeviceGammaRamp keeps reporting ours,
 // which sync cannot see. Mid-fade this is the interpolated frame, as in sync.
 function reassert(config) {
@@ -186,6 +220,11 @@ function reassert(config) {
 function reset() {
   stopFade();
   const neutral = matrixFor('normal', 1);
+  current = neutral.slice();
+  if (MAC) {
+    displays.reset();
+    return;
+  }
   if (mag) {
     try {
       mag.setEffect(new Float32Array(neutral));
@@ -200,7 +239,6 @@ function reset() {
       // DWM restores the default ramp when we exit anyway
     }
   }
-  current = neutral.slice();
 }
 function shutdown() {
   try {
