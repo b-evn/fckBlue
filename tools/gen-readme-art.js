@@ -47,8 +47,8 @@ const THEMES = {
 
 const MODES = [
   { mood: 'day', label: 'Normal', hint: 'Untouched', chips: ['#FF4A3A', '#5BD16A', '#4A8DFF'] },
-  { mood: 'warm', label: 'No blue', hint: 'Blue gain 0', chips: ['#FF4A3A', '#5BD16A', null] },
   { mood: 'red', label: 'Red only', hint: 'Green + blue gain 0', chips: ['#FF4A3A', null, null] },
+  { mood: 'warm', label: 'No blue', hint: 'Blue gain 0', chips: ['#FF4A3A', '#5BD16A', null] },
   { mood: 'mono', label: 'B&W', hint: 'Grey, then contrast', chips: ['#6E655D', '#A39A90', '#F4EEE6'] },
 ];
 
@@ -142,7 +142,7 @@ const STATE = {
     startup: { runAtLogin: true, startHidden: true },
     hotkey: 'Control+Alt+B',
   },
-  modes: MODES.map((m, i) => ({ id: ['normal', 'noblue', 'redonly', 'mono'][i], label: m.label, hint: m.hint })),
+  modes: MODES.map((m, i) => ({ id: ['normal', 'redonly', 'noblue', 'mono'][i], label: m.label, hint: m.hint })),
   displays: [
     { key: '\\\\.\\DISPLAY2', label: 'Desktop 1', primary: false, internal: false, width: 1920, height: 1080, x: -1920 },
     { key: '\\\\.\\DISPLAY1', label: 'Desktop 2', primary: true, internal: false, width: 2560, height: 1440, x: 0 },

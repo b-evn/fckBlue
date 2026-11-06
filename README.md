@@ -19,7 +19,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/moods-light.png">
-  <img alt="Pip in each mode: wide awake for Normal, warm for No blue, red and drowsy for Red only, asleep in grey for B&W." src="docs/moods-dark.png">
+  <img alt="Pip in each mode: wide awake for Normal, red and drowsy for Red only, warm for No blue, asleep in grey for B&W." src="docs/moods-dark.png">
 </picture>
 
 **Pip** shows the screen's state. Its glass takes on the mode's colour, the glow follows

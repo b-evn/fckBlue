@@ -53,8 +53,8 @@ function monochrome(t) {
 
 const MODES = Object.freeze({
   normal: { id: 'normal', label: 'Normal', hint: 'Untouched', matrix: IDENTITY },
-  noblue: { id: 'noblue', label: 'No blue', hint: 'Blue gain 0', matrix: mute([B]) },
   redonly: { id: 'redonly', label: 'Red only', hint: 'Green + blue gain 0', matrix: mute([G, B]) },
+  noblue: { id: 'noblue', label: 'No blue', hint: 'Blue gain 0', matrix: mute([B]) },
   mono: { id: 'mono', label: 'B&W', hint: 'Grey 50%, B&W 100%', at: monochrome },
 });
 

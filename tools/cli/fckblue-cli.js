@@ -32,8 +32,8 @@ const IW = 34;
 const IWB = IW - 2;
 
 // No B&W on macOS: the system can only switch greyscale fully on or off.
-const MODES = ['normal', 'noblue', 'redonly'];
-const NAMES = { normal: 'normal', noblue: 'no blue', redonly: 'red only' };
+const MODES = ['normal', 'redonly', 'noblue'];
+const NAMES = { normal: 'normal', redonly: 'red only', noblue: 'no blue' };
 const COLOURS = { normal: GRN, noblue: CYN, redonly: RED };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -129,7 +129,7 @@ function render() {
 
 async function runFlags(args) {
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('usage: fckblue [--mode normal|noblue|redonly] [--intensity 0-100]');
+    console.log('usage: fckblue [--mode normal|redonly|noblue] [--intensity 0-100]');
     console.log('               [--brightness 20-100] [--schedule on|off]');
     console.log('       fckblue            this panel opens instead');
     return;

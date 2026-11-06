@@ -82,8 +82,8 @@ function Get-State {
 
 function ModeName($id) {
   if ($id -eq 'normal') { return 'normal' }
-  if ($id -eq 'noblue') { return 'no blue' }
   if ($id -eq 'redonly') { return 'red only' }
+  if ($id -eq 'noblue') { return 'no blue' }
   if ($id -eq 'mono') { return 'b&w' }
   return [string]$id
 }
@@ -200,7 +200,7 @@ if ($env:FCKBLUE_TUI_SNAPSHOT -eq '1') {
 
 if ($args.Count -gt 0) {
   if ($args -contains '--help' -or $args -contains '-h') {
-    Write-Host 'usage: fckBlue [--mode normal|noblue|redonly|mono] [--intensity 0-100]'
+    Write-Host 'usage: fckBlue [--mode normal|redonly|noblue|mono] [--intensity 0-100]'
     Write-Host '               [--brightness 20-100] [--schedule on|off]'
     Write-Host '       fckBlue            this panel opens instead'
     exit 0
@@ -227,8 +227,8 @@ try {
       exit 1
     }
     if ($k -eq 'D1' -or $k -eq 'NumPad1') { Send $('--mode', 'normal') }
-    elseif ($k -eq 'D2' -or $k -eq 'NumPad2') { Send $('--mode', 'noblue') }
-    elseif ($k -eq 'D3' -or $k -eq 'NumPad3') { Send $('--mode', 'redonly') }
+    elseif ($k -eq 'D2' -or $k -eq 'NumPad2') { Send $('--mode', 'redonly') }
+    elseif ($k -eq 'D3' -or $k -eq 'NumPad3') { Send $('--mode', 'noblue') }
     elseif ($k -eq 'D4' -or $k -eq 'NumPad4') { Send $('--mode', 'mono') }
     elseif ($k -eq 'UpArrow') {
       $b = [Math]::Min(100, (BrightnessPct) + 10)
