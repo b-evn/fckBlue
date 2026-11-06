@@ -13,9 +13,11 @@ if (typeof electron === 'string') {
   const run = cp.spawnSync(electron, [__filename], { stdio: 'inherit', env });
   process.exit(run.status ?? 1);
 }
-const { app, BrowserWindow } = electron;
+const { app, BrowserWindow, nativeTheme } = electron;
+const { pathToFileURL } = require('url');
+const { marked } = require('marked');
+const UPNG = require('upng-js');
 const reader = require('../src/reader');
-const { pdf } = require('./fixtures/make-pdfs');
 
 // The reader's own scheme has to be declared before the app is ready.
 reader.registerScheme();
@@ -220,97 +222,184 @@ function windows(t, shots) {
 
 // --- the Night Reader -----------------------------------------------------------
 
-// A sunset: smooth colour everywhere, blue included, so it reads as a photo and
-// shows that photos keep their colours at night.
-function sunset(w, h) {
-  const rgb = Buffer.alloc(w * h * 3);
-  const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const u = x / w;
-      const v = y / h;
-      const horizon = 0.64;
-      const hill = horizon - 0.07 * Math.sin(u * 7 + 1) - 0.04 * Math.sin(u * 17);
-      let c;
-      if (v < horizon) {
-        c = mix([46, 52, 128], [255, 150, 70], Math.pow(v / horizon, 1.6));
-        const d = Math.hypot((u - 0.66) * 1.6, v - 0.5);
-        c = mix(c, [255, 226, 160], Math.max(0, 1 - d / 0.11));
-        c = mix(c, [255, 190, 110], Math.max(0, 0.45 - d) * 0.9);
-      } else {
-        c = mix([200, 110, 70], [30, 30, 70], (v - horizon) / (1 - horizon));
-        if (Math.abs(u - 0.66) < 0.05 * (1 - (v - horizon) * 2)) c = mix(c, [255, 210, 150], 0.5);
-      }
-      if (v > hill && v < horizon + 0.02) c = [34, 26, 40];
-      const o = (y * w + x) * 3;
-      rgb[o] = Math.round(c[0]);
-      rgb[o + 1] = Math.round(c[1]);
-      rgb[o + 2] = Math.round(c[2]);
-    }
-  }
-  return { w, h, rgb };
-}
+// The page the reader shows is this README's own opening, rendered the way GitHub
+// shows it and printed to a real PDF, so the picture always matches the text.
+const README_CSS = `
+  body { margin: 0; padding: 44px 52px; color: #1f2328; background: #fff;
+    font: 16px/1.5 -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+  h1, h2 { font-weight: 600; line-height: 1.25; margin: 24px 0 16px; }
+  h2 { font-size: 1.5em; padding-bottom: 0.3em; border-bottom: 1px solid #d1d9e0; }
+  p, ul { margin: 0 0 16px; }
+  ul { padding-left: 2em; }
+  li + li { margin-top: 0.25em; }
+  img { max-width: 100%; }
+  code { font: 85% ui-monospace, Consolas, monospace; padding: 0.2em 0.4em; border-radius: 6px; background: rgba(129, 139, 152, 0.12); }
+`;
 
-function samplePdf() {
-  const line = (y, size, str) => `0 0 0 rg BT /F1 ${size} Tf 72 ${y} Td (${str}) Tj ET\n`;
-  const prose = [
-    'The harbour lights come on one at a time, and the boats',
-    'turn into their own shadows. By the second bend of the',
-    'path the town is behind you, and only the water talks.',
-  ];
-  const after = [
-    'Walk until the last bench, then sit. The tide goes out',
-    'without a sound you could name. Nobody is waiting for',
-    'you to be anywhere, and the night is long enough.',
-  ];
-  let content = line(712, 30, 'Night Walks') + line(684, 13, 'Chapter III  -  The Harbour');
-  prose.forEach((text, i) => { content += line(640 - i * 21, 14, text); });
-  content += 'q 456 0 0 256 72 300 cm /P Do Q\n';
-  content += line(278, 11, 'Low tide, just after sunset.');
-  after.forEach((text, i) => { content += line(236 - i * 21, 14, text); });
-  return pdf([{ content, images: { P: sunset(456, 256) } }]);
-}
-
-// The real reader, offscreen: once at night, once by day with Night switched off.
-async function readerShots() {
-  const file = path.join(scratch, 'Night Walks.pdf');
-  fs.writeFileSync(file, samplePdf());
-  const win = await reader.open(file, { hidden: true });
-  win.setContentSize(1040, 1300);
-  const ready = () => win.webContents.executeJavaScript(`!!document.querySelector('.page[data-page-number="1"] canvas.fck-out')`).catch(() => false);
-  for (let i = 0; i < 200 && !(await ready()); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-  await new Promise((resolve) => setTimeout(resolve, 1200));
-  const night = (await win.webContents.capturePage()).toPNG().toString('base64');
-  await win.webContents.executeJavaScript(`document.getElementById('night-toggle').click()`);
-  await new Promise((resolve) => setTimeout(resolve, 1200));
-  const day = (await win.webContents.capturePage()).toPNG().toString('base64');
+async function readmePdf() {
+  const markdown = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  const cut = markdown.indexOf('\n## Reading at night');
+  const body = marked.parse(cut > 0 ? markdown.slice(0, cut) : markdown);
+  const file = path.join(scratch, 'readme.html');
+  fs.writeFileSync(file, `<!doctype html><html><head><meta charset="utf-8">
+    <title>fckBlue</title><base href="${pathToFileURL(root + path.sep).href}"><style>${README_CSS}</style></head><body>${body}</body></html>`);
+  // The README's dark pictures, as GitHub shows them in its dark theme: the reader
+  // keeps those as pictures at night, where the pale light-theme cards read as
+  // diagrams and darken with the page.
+  nativeTheme.themeSource = 'dark';
+  const win = new BrowserWindow({ show: false, width: 900, height: 1200 });
+  await win.loadFile(file);
+  // The badges come from shields.io; give them a moment, and print without them if offline.
+  await win.webContents.executeJavaScript(`Promise.race([
+    Promise.all([...document.images].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; }))),
+    new Promise((r) => setTimeout(r, 8000)),
+  ])`);
+  const bytes = await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'none' } });
   win.destroy();
+  nativeTheme.themeSource = 'system';
+  return bytes;
+}
+
+// What the reader is told about Night, as the app would tell it.
+let readerNight = { on: true, phase: 'night' };
+
+// The reader window the animation shows, laid out at this size and drawn at twice it.
+const READER_W = 860;
+// The reader fits the page to the width, so the height keeps this ratio to show
+// the page down to the picture's caption.
+const READER_H = 634;
+
+// The real reader, offscreen, in a window of its own for each look: a hidden
+// window captured twice can hand back tiles from the first capture.
+async function readerShot(file, night) {
+  readerNight = night;
+  const win = await reader.open(file, { hidden: true });
+  win.setContentSize(READER_W * 2, READER_H * 2);
+  const selector = night.on ? 'canvas.fck-out' : '.canvasWrapper canvas';
+  const ready = () => win.webContents.executeJavaScript(`!!document.querySelector('.page[data-page-number="1"] ${selector}')`).catch(() => false);
+  for (let i = 0; i < 200 && !(await ready()); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  // Set once the page is up: a zoom set while the reader is still loading is lost.
+  win.webContents.setZoomFactor(2);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  // The zoom redraws the page; until it is done the reader shows Pip's loading eyes on it.
+  const drawn = () => win.webContents.executeJavaScript(`!document.querySelector('.page[data-page-number="1"].loadingIcon') && !!document.querySelector('.page[data-page-number="1"] ${selector}')`).catch(() => false);
+  for (let i = 0; i < 200 && !(await drawn()); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  const png = (await win.webContents.capturePage()).toPNG().toString('base64');
+  win.destroy();
+  return png;
+}
+
+async function readerShots() {
+  const file = path.join(scratch, 'README.pdf');
+  fs.writeFileSync(file, await readmePdf());
+  const night = await readerShot(file, { on: true, phase: 'night' });
+  const day = await readerShot(file, { on: false, phase: 'day' });
   return { day, night };
 }
 
+// One reader window, day on the left of a slider and night on its right. The
+// page's set(split) moves the slider; split is a fraction of the window's width.
+const READING_W = 1280;
+const READING_H = 770;
 function reading(t, shots) {
-  const shot = (img, caption) => `<div style="display:flex;flex-direction:column;align-items:center;gap:18px">
-      <img src="data:image/png;base64,${img}" style="width:416px;height:520px;border-radius:14px;border:1px solid ${t.line};object-fit:cover;
-        box-shadow:0 30px 60px -20px rgba(0,0,0,0.55),0 10px 24px -12px rgba(0,0,0,0.4)">
-      <div style="font-size:18px;color:${t.muted}">${caption}</div></div>`;
-  return page(t, 1280, 660, `<div class="frame" style="display:flex;justify-content:center;align-items:center;gap:56px">
-    ${shot(shots.day, 'By day, the page as it is.')}
-    <div style="font-size:34px;color:${RED};text-shadow:0 0 18px rgba(255,45,45,0.5)">&rarr;</div>
-    ${shot(shots.night, 'At night, dark paper and Ember ink. The photo keeps its colours.')}
-  </div>`);
+  // Labelled the way the reader's own Night chip is: a quiet pill on the dark bar colour.
+  const pill = (side, text) => `<div style="position:absolute;bottom:16px;${side}:16px;padding:6px 13px;border-radius:999px;
+    font-size:14px;font-weight:600;background:rgba(22,20,18,0.82);color:#F4EEE6;border:1px solid #3A3530">${text}</div>`;
+  // The handle is Pip itself: awake by day, red and drowsy by night.
+  const face = (mood) => `<div data-mood="${mood}" style="position:absolute;inset:0">${pip(mood)}</div>`;
+  return page(t, READING_W, READING_H, `<div class="frame" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px">
+    <div style="position:absolute;left:-120px;top:-160px;width:760px;height:760px;border-radius:50%;
+      background:radial-gradient(circle, rgba(255,45,45,0.14), rgba(255,45,45,0) 62%)"></div>
+    <div id="win" style="position:relative;width:${READER_W}px;height:${READER_H}px;border-radius:14px;overflow:hidden;border:1px solid ${t.line};
+      box-shadow:0 30px 60px -20px rgba(0,0,0,0.55),0 10px 24px -12px rgba(0,0,0,0.4)">
+      <img src="data:image/png;base64,${shots.day}" style="position:absolute;inset:0;width:100%;height:100%">
+      <img id="night" src="data:image/png;base64,${shots.night}" style="position:absolute;inset:0;width:100%;height:100%">
+      ${pill('left', 'Day')}
+      ${pill('right', 'Night')}
+      <div id="bar" style="position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:${RED};
+        box-shadow:0 0 16px rgba(255,45,45,0.7)">
+        <div style="position:absolute;top:50%;left:50%;width:78px;height:70px;margin:-35px 0 0 -39px;
+          filter:drop-shadow(0 0 14px rgba(255,45,45,0.45))">
+          ${face('day')}${face('red')}
+        </div>
+      </div>
+    </div>
+    <div style="position:relative;font-size:18px;color:${t.muted}">Dark paper, Ember ink. Pictures keep their colours.</div>
+  </div>
+  <script>
+    function set(split) {
+      const x = Math.round(split * ${READER_W});
+      document.getElementById('night').style.clipPath = 'inset(0 0 0 ' + x + 'px)';
+      document.getElementById('bar').style.left = x + 'px';
+      // Pip turns drowsy once most of the page is night.
+      const night = split < 0.5;
+      document.querySelector('[data-mood="day"]').style.opacity = night ? 0 : 1;
+      document.querySelector('[data-mood="red"]').style.opacity = night ? 1 : 0;
+    }
+    set(0.5);
+  </script>`);
+}
+
+// The loop: hold on day, sweep to night, hold, sweep back. Only the strip the
+// slider crossed changes from one frame to the next, so the APNG stays small.
+// 1.4x, not the 2x of the stills: every frame adds to the file, and an offscreen
+// window is no taller than the screen.
+const ART_SCALE = 1.4;
+const FRAME_MS = 45;
+async function readingAnimation(t, shots) {
+  const win = new BrowserWindow({
+    show: false, frame: false, enableLargerThanScreen: true, useContentSize: true,
+    width: READING_W * ART_SCALE, height: READING_H * ART_SCALE, webPreferences: { offscreen: true },
+  });
+  const file = path.join(scratch, 'reading.html');
+  fs.writeFileSync(file, reading(t, shots));
+  await win.loadFile(file);
+  win.webContents.setZoomFactor(ART_SCALE);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+
+  const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+  const DAY = 0.94;
+  const NIGHT = 0.06;
+  const SWEEP = 40; // frames per sweep: 1.8 seconds
+  const HOLD_MS = 1400;
+  const steps = [];
+  for (let i = 0; i <= SWEEP; i++) steps.push({ split: DAY + (NIGHT - DAY) * ease(i / SWEEP), ms: i === SWEEP ? HOLD_MS : FRAME_MS });
+  for (let i = 1; i <= SWEEP; i++) steps.push({ split: NIGHT + (DAY - NIGHT) * ease(i / SWEEP), ms: i === SWEEP ? HOLD_MS : FRAME_MS });
+
+  const frames = [];
+  const delays = [];
+  let size = null;
+  for (const step of steps) {
+    await win.webContents.executeJavaScript(`set(${step.split}); new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    const image = await win.webContents.capturePage();
+    size = image.getSize();
+    const bgra = image.toBitmap();
+    const rgba = Buffer.alloc(bgra.length);
+    for (let i = 0; i < bgra.length; i += 4) {
+      rgba[i] = bgra[i + 2];
+      rgba[i + 1] = bgra[i + 1];
+      rgba[i + 2] = bgra[i];
+      rgba[i + 3] = bgra[i + 3];
+    }
+    frames.push(rgba.buffer.slice(rgba.byteOffset, rgba.byteOffset + rgba.byteLength));
+    delays.push(step.ms);
+  }
+  win.destroy();
+  return Buffer.from(UPNG.encode(frames, size.width, size.height, 0, delays));
 }
 
 app.disableHardwareAcceleration();
 
 app.whenReady().then(async () => {
   fs.mkdirSync(out, { recursive: true });
-  reader.init({ getNight: () => ({ on: true, phase: 'night' }) });
+  reader.init({ getNight: () => readerNight });
   const readerShot = await readerShots();
   for (const [name, t] of Object.entries(THEMES)) {
     fs.writeFileSync(path.join(out, `hero-${name}.png`), await rasterize(hero(t), 1280, 520));
     fs.writeFileSync(path.join(out, `moods-${name}.png`), await rasterize(moods(t), 1280, 420));
     fs.writeFileSync(path.join(out, `window-${name}.png`), await rasterize(windows(t, await windowShots(name)), 1280, 640));
-    fs.writeFileSync(path.join(out, `reading-${name}.png`), await rasterize(reading(t, readerShot), 1280, 660));
+    fs.writeFileSync(path.join(out, `reading-${name}.png`), await readingAnimation(t, readerShot));
   }
   fs.writeFileSync(path.join(out, 'pip-sleeping.png'), await rasterize(sleepy(), 240, 216));
   canvas.destroy();

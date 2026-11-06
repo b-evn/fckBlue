@@ -41,7 +41,7 @@ A white page is mostly lit pixels. The same text light on dark gives off a fract
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/reading-light.png">
-  <img alt="The same page in the Night Reader by day, black on white, and at night, coral text on warm dark paper with the photo still in colour." src="docs/reading-dark.png">
+  <img alt="A slider sweeps across this README, opened as a PDF in the Night Reader: black text on white by day, coral text on warm dark paper at night, the pictures in colour on both sides." src="docs/reading-dark.png">
 </picture>
 
   - **At night** the pages turn to warm dark paper written in **Ember**, a soft coral-red, or in red, amber or sepia, one click away in the bar. Text keeps its weight.
