@@ -33,7 +33,17 @@ menu bar icon on a Mac) is Pip's silhouette, and its eyes change with the mode t
 
 ## Reading at night
 
+A white page is mostly lit pixels. The same text light on dark gives off a fraction of the light, on top of Red only and dimming. fckBlue gets there by darkening content where its structure is known, never by flipping your whole screen.
+
+- **Night** is one dark band on the schedule, with two edges you drag (or set in Settings). Everything below follows it, and nothing happens by itself outside it. An edge sitting on a point moves with that point.
+- **Dark appearance at night** (Settings) switches the system to dark for the night and back after. Every app and site with a dark mode then uses its own, photos untouched. fckBlue only ever puts back what it changed: switch it by hand in between and your choice stands for the rest of that night. Quitting puts it back too. On a Mac it asks for permission once, when you turn it on, never at night; if the permission is missing, the tray says so quietly.
 - **Brightness rides the curve.** Each schedule point has a brightness as well as a strength, held or glided the same way, and it multiplies each display's own setting. It keeps following the schedule even after you pick a colour by hand.
+
+Some content is better darkened where it lives. Once:
+
+- **Sites:** [Dark Reader](https://darkreader.org) with *Automation › System color scheme* follows Dark appearance at night. It is free for Chrome, Edge and Firefox; the Safari version is paid, and Safari alone still darkens every site that has its own dark mode.
+- **Word and Outlook** darken their pages in dark appearance when Office's theme follows the system. Excel and PowerPoint keep white canvases.
+- **Skim** on a Mac has *Invert colors in Dark Mode*, which then follows Night too.
 
 ## The window
 
@@ -71,7 +81,7 @@ npm run dist       # NSIS installer in dist/
 npm run dist:mac   # .dmg and .zip for Apple silicon in dist/
 npm run icons      # redraw app + tray icons from Pip's SVG
 npm run readme-art # redraw the pictures in this README
-npm test           # the schedule checks
+npm test           # the schedule, Night and appearance checks
 ```
 
 <p align="center">

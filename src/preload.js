@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('fckBlue', {
   getState: () => ipcRenderer.invoke('state:get'),
   setMode: (mode, intensity) => ipcRenderer.invoke('mode:set', { mode, intensity }),
+  setNightAppearance: (on) => ipcRenderer.invoke('appearance:set', on),
+  allowNightAppearance: () => ipcRenderer.invoke('appearance:allow'),
   setSchedule: (patch) => ipcRenderer.invoke('schedule:set', patch),
   setBrightness: (key, value) => ipcRenderer.invoke('brightness:set', { key, value }),
   setStartup: (patch) => ipcRenderer.invoke('startup:set', patch),

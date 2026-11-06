@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
 const { isMode } = require('./screen/matrix');
+const night = require('./night');
 
 // Low enough to be a real dim, high enough that nobody can black out a monitor
 // they then have to find the slider on.
@@ -21,7 +22,12 @@ const DEFAULTS = {
       { id: 'evening', time: '20:00', mode: 'noblue', intensity: 0.5, brightness: 1, glide: true },
       { id: 'night', time: '22:00', mode: 'redonly', intensity: 1, brightness: 0.6, glide: false },
     ],
+    night: { start: '22:00', end: '07:00' },
   },
+  // The system's dark appearance during Night. owner is what fckBlue changed and
+  // must put back; handled names the night already dealt with, so a pick you
+  // make during a night stands until the next one.
+  appearance: { enabled: false, owner: null, handled: null },
   startup: { runAtLogin: false, startHidden: true },
   hotkey: 'Control+Alt+B',
 };
@@ -109,8 +115,29 @@ function sanitizeSchedule(raw) {
   }).sort((a, b) => a.time.localeCompare(b.time)).slice(0, MAX_POINTS);
 
   // A curve needs something to draw. Nothing usable means the defaults, off.
-  if (!points.length) return { enabled: false, points: DEFAULTS.schedule.points.map((p) => ({ ...p })) };
-  return { enabled: schedule.enabled === true, points };
+  if (!points.length) {
+    return { enabled: false, points: DEFAULTS.schedule.points.map((p) => ({ ...p })), night: { ...DEFAULTS.schedule.night } };
+  }
+  // A schedule from before Night existed gets the night its curve already describes.
+  const span = schedule.night && TIME.test(schedule.night.start) && TIME.test(schedule.night.end)
+    ? { start: schedule.night.start, end: schedule.night.end }
+    : night.derive(points);
+  return { enabled: schedule.enabled === true, points, night: span };
+}
+
+const NIGHT_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+function sanitizeAppearance(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const look = (v) => v === 'dark' || v === 'light';
+  const owner = src.owner && look(src.owner.set) && look(src.owner.found) && NIGHT_KEY.test(src.owner.night)
+    ? { set: src.owner.set, found: src.owner.found, night: src.owner.night }
+    : null;
+  return {
+    enabled: src.enabled === true,
+    owner,
+    handled: typeof src.handled === 'string' && NIGHT_KEY.test(src.handled) ? src.handled : null,
+  };
 }
 
 function sanitize(raw) {
@@ -123,6 +150,7 @@ function sanitize(raw) {
     theme: src.theme === 'light' ? 'light' : 'dark',
     brightness: sanitizeBrightness(src.brightness),
     schedule: sanitizeSchedule(src.schedule),
+    appearance: sanitizeAppearance(src.appearance),
     startup: {
       runAtLogin: startup.runAtLogin === true,
       startHidden: startup.startHidden !== false,

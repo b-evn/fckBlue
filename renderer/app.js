@@ -70,6 +70,11 @@ const el = {
   startHidden: $('start-hidden'),
   startHiddenRow: $('start-hidden-row'),
   startHiddenSub: $('start-hidden-sub'),
+  nightStart: $('night-start'),
+  nightEnd: $('night-end'),
+  nightLook: $('night-look'),
+  nightLookRow: $('night-look-row'),
+  nightLookSub: $('night-look-sub'),
   version: $('version'),
   status: $('status'),
   toast: $('toast'),
@@ -247,6 +252,7 @@ function renderSchedule() {
     curve = Curve.createEditor({
       modes: state.modes,
       onChange: (points) => api.setSchedule({ points }),
+      onNight: (night) => api.setSchedule({ night }),
       onRemove: (point, text) => showToast(`Removed ${point.time} · ${text}`, () => curve.restore(point)),
     });
   }
@@ -261,7 +267,7 @@ function renderSchedule() {
     else sub = `${Curve.describe(mode, v, b)} now · ${Curve.describe(next.mode, next.v, next.b)} at ${Curve.clock(next.t)}`;
   }
   el.scheduleSub.textContent = sub;
-  curve.update(schedule.points, schedule.enabled);
+  curve.update(schedule.points, schedule.enabled, schedule.night);
 }
 
 // --- brightness -------------------------------------------------------------
@@ -435,7 +441,44 @@ function renderSettings() {
     ? `No window at login, just Pip in the ${TRAY}`
     : 'Applies once Run at login is on';
 
+  renderNight();
   el.version.textContent = state.version ? `v${state.version}` : '';
+}
+
+// Night's two times, and whether the system goes dark with it. What the switch
+// is doing right now, or what it is waiting for, sits under it in plain words.
+function renderNight() {
+  const { night } = state.config.schedule;
+  if (document.activeElement !== el.nightStart) el.nightStart.value = night.start;
+  if (document.activeElement !== el.nightEnd) el.nightEnd.value = night.end;
+
+  const { available, status } = state.appearance;
+  el.nightLookRow.hidden = !available;
+  el.nightLook.checked = state.config.appearance.enabled;
+  el.nightLook.disabled = status === 'auto' && !state.config.appearance.enabled;
+  el.nightLookRow.toggleAttribute('data-disabled', el.nightLook.disabled);
+
+  const sub = el.nightLookSub;
+  const action = (text, label, handler) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'link';
+    button.textContent = label;
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      handler();
+    });
+    sub.replaceChildren(`${text} · `, button);
+  };
+  if (status === 'needs-permission') action('Needs your permission', 'Allow', () => api.allowNightAppearance());
+  else if (status === 'denied') action('Not allowed in Privacy & Security', 'Open', () => api.allowNightAppearance());
+  else if (status === 'auto') sub.textContent = 'macOS already switches by itself (Auto)';
+  else if (status === 'unknown') sub.textContent = 'Could not reach System Events · trying again';
+  else if (status === 'ok') {
+    sub.textContent = Curve.inNight(Curve.nightFromConfig(night), Curve.nowMinute())
+      ? `Dark until ${night.end}`
+      : `Dark from ${night.start} to ${night.end}`;
+  } else sub.textContent = 'Apps and sites with a dark mode use it';
 }
 
 // Silent while the screen is genuinely under our control. It speaks up only when
@@ -581,6 +624,20 @@ el.resetBrightness.addEventListener('click', () => {
 for (const option of document.querySelectorAll('.theme-option')) {
   option.addEventListener('click', () => api.setTheme(option.dataset.themeValue));
 }
+
+// Like a point's time: committed on blur or Enter, since the field always holds
+// a complete time. Night is never allowed to be empty.
+for (const [input, edge] of [[el.nightStart, 'start'], [el.nightEnd, 'end']]) {
+  input.addEventListener('blur', () => {
+    const night = { ...state.config.schedule.night, [edge]: input.value };
+    if (input.value && night.start !== night.end && input.value !== state.config.schedule.night[edge]) {
+      api.setSchedule({ night });
+    } else input.value = state.config.schedule.night[edge];
+  });
+  input.addEventListener('keydown', (event) => { if (event.key === 'Enter') input.blur(); });
+}
+
+el.nightLook.addEventListener('change', () => api.setNightAppearance(el.nightLook.checked));
 
 el.runAtLogin.addEventListener('change', () => {
   api.setStartup({ runAtLogin: el.runAtLogin.checked });

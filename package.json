@@ -14,7 +14,7 @@
     "dist": "electron-builder --win",
     "predist:mac": "npm run icons",
     "dist:mac": "electron-builder --mac",
-    "test": "node tools/test-schedule.js"
+    "test": "node tools/test-schedule.js && node tools/test-night.js && node tools/test-appearance.js"
   },
   "dependencies": {
     "koffi": "^3.3.0"
@@ -41,7 +41,12 @@
       ],
       "icon": "build/icon-mac.png",
       "category": "public.app-category.utilities",
-      "extendInfo": { "LSUIElement": true },
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSAppleEventsUsageDescription": "fckBlue switches your Mac to dark appearance during Night, and back after."
+      },
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
       "extraResources": [
         { "from": "tools/cli", "to": "cli", "filter": ["fckblue", "fckblue-cli.js"] }
       ]

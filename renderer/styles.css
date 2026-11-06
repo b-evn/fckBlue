@@ -29,6 +29,8 @@
   --m-redonly: #FF2D2D;
   --m-mono: #BDB5AC;
   --spectrum: linear-gradient(90deg, #FF2D2D 0%, #FF7A1A 36%, #FFC233 68%, #9BE15D 100%);
+  /* Night on the schedule: a shade deeper than the graph it sits in. */
+  --night-band: rgba(0, 0, 0, 0.38);
 
   --font-ui: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-display: "Inter Tight", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
@@ -58,6 +60,7 @@
   --m-noblue: #F07A10;
   --m-redonly: #F02222;
   --m-mono: #6E655D;
+  --night-band: rgba(26, 23, 20, 0.07);
 }
 
 /* The mode's colour, as a solid for dots and glows and as a fill for tracks.
@@ -502,6 +505,7 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
   transition: opacity 200ms ease;
 }
 .graph[data-cursor="add"] { cursor: copy; }
+.graph[data-cursor="edge"] { cursor: ew-resize; }
 .graph.panning, .graph.dragging { cursor: grabbing; }
 .graph:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
 /* Off still edits: dimmed, not disabled. */
@@ -517,6 +521,14 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 
 .g-line { fill: none; stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
 .g-line.off { stroke-width: 1.75; stroke-dasharray: 0.5 4.5; opacity: 0.5; }
+/* Night: the band and its two edges. */
+.g-night { fill: var(--night-band); }
+.g-night-edge { cursor: ew-resize; }
+.g-night-edge line { stroke: var(--line-strong); stroke-width: 1; shape-rendering: crispEdges; transition: stroke 140ms ease; }
+.g-night-edge .hit { fill: transparent; }
+.g-night-edge:hover line,
+.g-night-edge[data-active] line { stroke: var(--muted); }
+
 /* How far the schedule dims, rising as the screen darkens. It only appears
    where there is dimming at all. */
 .g-dim { fill: none; stroke: var(--muted); stroke-width: 1.25; stroke-dasharray: 4 3; stroke-linecap: round; opacity: 0.8; }
@@ -778,6 +790,8 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 
 /* settings ----------------------------------------------------------------- */
 
+/* Four groups and the about row fit the fixed window without scrolling. */
+.panel[data-panel="settings"] { gap: 12px; }
 .group { display: flex; flex-direction: column; gap: 8px; }
 .group-title { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: 0.01em; }
 
@@ -833,6 +847,29 @@ main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9
 .list-row + .list-row { border-top: 1px solid var(--line); }
 .list-row[data-disabled] { cursor: default; }
 .list-row[data-disabled] .list-text > span:first-child { color: var(--muted); }
+
+/* A group title with its own control at the end of the line. */
+.group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: -2px; }
+
+/* Night's two times, side by side, in the group's title line. */
+.night-times { display: flex; align-items: center; gap: 4px; color: var(--faint); }
+.night-times .point-time {
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--sunken);
+  font-size: 11.5px;
+}
+.list-text .sub .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
 .list-text { display: flex; flex-direction: column; gap: 1px; font-size: 12px; font-weight: 500; }
 .list-text .sub { font-weight: 400; }
 

@@ -16,6 +16,8 @@ const Curve = (() => {
   const CLUSTER_PX = 14; // points closer than a fingertip fold into a count
   const MIN_SPAN = 60; // the closest zoom: one hour across the graph
   const MIN_BRIGHTNESS = 0.2; // matches src/store.js
+  const NIGHT_SNAP = 10; // minutes: a Night edge dragged this close to a point lands on it
+  const NIGHT_MIN = 15; // minutes: the shortest Night the edges allow
   const NEIGHBOUR_GAP = 5; // minutes; points never share or swap a slot
 
   let labels = {};
@@ -98,7 +100,16 @@ const Curve = (() => {
     }
   }
 
-  function createEditor({ modes, onChange, onRemove }) {
+  // Night as the editor holds it: two minutes of the day. Same rules as src/night.js.
+  const nightFromConfig = (n) => ({ start: minutesOf(n.start), end: minutesOf(n.end) });
+  const nightToConfig = (n) => ({ start: clock(n.start), end: clock(n.end) });
+  function inNight(n, t) {
+    t = wrap(t);
+    if (n.start === n.end) return false;
+    return n.start < n.end ? t >= n.start && t < n.end : t >= n.start || t < n.end;
+  }
+
+  function createEditor({ modes, onChange, onNight, onRemove }) {
     const $ = (id) => document.getElementById(id);
     const graph = $('graph');
     const svg = $('graph-svg');
@@ -119,6 +130,8 @@ const Curve = (() => {
     // Edits sent but not yet echoed back. Older state arriving meanwhile is
     // ignored, so a slow round trip never snaps a point back mid-drag.
     let pending = null;
+    let night = { start: 22 * 60, end: 7 * 60 };
+    let nightPending = null;
 
     const W = () => graph.clientWidth;
     const H = () => graph.clientHeight;
@@ -138,6 +151,11 @@ const Curve = (() => {
       pending = { json: JSON.stringify(out), at: Date.now() };
       onChange(out);
     }
+    function commitNight() {
+      const out = nightToConfig(night);
+      nightPending = { json: JSON.stringify(out), at: Date.now() };
+      onNight(out);
+    }
 
     // --- svg scaffolding: layers stay put, points are kept by id -------------
 
@@ -149,9 +167,11 @@ const Curve = (() => {
     }
     const blendDefs = el('g', {}, defs);
     const layer = {};
-    for (const name of ['grid', 'fill', 'dim', 'line', 'now', 'hover', 'nodes', 'clusters', 'labels', 'selected']) {
+    for (const name of ['night', 'grid', 'fill', 'dim', 'line', 'edges', 'now', 'hover', 'nodes', 'clusters', 'labels', 'selected']) {
       layer[name] = el('g', {}, svg);
     }
+    // Only points, clusters and the Night edges take the pointer; the rest is picture.
+    for (const name of ['night', 'grid', 'fill', 'dim', 'line', 'now', 'hover', 'labels']) layer[name].style.pointerEvents = 'none';
     const nodeEls = new Map();
     function nodeEl(p) {
       let g = nodeEls.get(p.id);
@@ -312,6 +332,28 @@ const Curve = (() => {
         if (born === p.id) { g.classList.remove('born'); void g.getBBox(); g.classList.add('born'); born = null; }
       }
 
+      // Night: a darker band behind everything, its two edges draggable. The
+      // day is drawn three times so a night across midnight wraps cleanly.
+      layer.night.textContent = '';
+      layer.edges.textContent = '';
+      if (night.start !== night.end) {
+        const len = (night.end - night.start + DAY) % DAY;
+        for (const k of [-1, 0, 1]) {
+          const a = night.start + k * DAY;
+          const b = a + len;
+          if (b < lo || a > hi) continue;
+          el('rect', { class: 'g-night', x: xOf(a), y: 0, width: xOf(b) - xOf(a), height: h }, layer.night);
+          for (const [edge, t] of [['start', a], ['end', b]]) {
+            if (t < lo - 1 || t > hi + 1) continue;
+            const x = Math.round(xOf(t)) + 0.5;
+            const g = el('g', { class: 'g-night-edge', 'data-edge': edge }, layer.edges);
+            g.toggleAttribute('data-active', !!drag && drag.kind === 'night' && drag.edge === edge);
+            el('line', { x1: x, x2: x, y1: PAD_TOP - 6, y2: h }, g);
+            el('rect', { class: 'hit', x: x - 5, y: PAD_TOP - 6, width: 10, height: h - PAD_TOP + 6 }, g);
+          }
+        }
+      }
+
       // What the height means, in words rather than numbers.
       layer.labels.textContent = '';
       el('text', { class: 'g-ylabel', x: 6, y: yOf(1) + 11 }, layer.labels).textContent = 'Strong';
@@ -323,8 +365,16 @@ const Curve = (() => {
       renderControls();
     }
 
-    // While dragging, the point says where it is.
+    // While dragging, the point or the Night edge says where it is.
     function renderTag() {
+      if (drag && drag.kind === 'night' && drag.moved) {
+        const t = night[drag.edge];
+        tag.hidden = false;
+        tag.textContent = `${drag.edge === 'start' ? 'Night from' : 'Night until'} ${clock(t)}`;
+        tag.style.left = `${clamp(xOf(t), tag.offsetWidth / 2 + 4, W() - tag.offsetWidth / 2 - 4)}px`;
+        tag.style.top = `${PAD_TOP + 4}px`;
+        return;
+      }
       const p = selPoint();
       if (!drag || drag.kind !== 'point' || !drag.moved || !p) { tag.hidden = true; return; }
       tag.hidden = false;
@@ -350,7 +400,15 @@ const Curve = (() => {
       const p = selPoint();
       if (!p) return;
       const readout = $('readout');
-      if (hover && !drag) {
+      if (hover && hover.edge && !drag) {
+        const b = document.createElement('b');
+        b.textContent = clock(night[hover.edge]);
+        const span = document.createElement('span');
+        span.textContent = hover.edge === 'start' ? 'Night starts' : 'Night ends';
+        const em = document.createElement('em');
+        em.textContent = 'Drag to move';
+        readout.replaceChildren(b, span, em);
+      } else if (hover && !drag) {
         const at = sample(points, hover.t);
         readout.innerHTML = '';
         const b = document.createElement('b');
@@ -434,6 +492,18 @@ const Curve = (() => {
 
     // --- editing --------------------------------------------------------------
 
+    // A Night edge sitting on a point moves with it, so the two stay in step.
+    function carryNight(from, to) {
+      let moved = false;
+      for (const edge of ['start', 'end']) {
+        const other = edge === 'start' ? night.end : night.start;
+        if (night[edge] === from && Math.abs(wrap(to - other + DAY / 2) - DAY / 2) >= NIGHT_MIN) {
+          night[edge] = to;
+          moved = true;
+        }
+      }
+      if (moved) commitNight();
+    }
     // Dragging keeps the order: a point stops short of its neighbours.
     function moveTo(p, t) {
       const ns = sorted(); const i = ns.indexOf(p); const len = ns.length;
@@ -442,14 +512,29 @@ const Curve = (() => {
         const next = i < len - 1 ? ns[i + 1].t : ns[0].t + DAY;
         t = clamp(t, prev + NEIGHBOUR_GAP, next - NEIGHBOUR_GAP);
       }
+      const from = p.t;
       p.t = wrap(t);
+      if (p.t !== from) carryNight(from, p.t);
     }
     // Typing a time may jump past neighbours, as long as the slot is free.
     function retime(p, t) {
       t = wrap(t);
       if (points.some((q) => q !== p && Math.abs(q.t - t) < NEIGHBOUR_GAP)) return false;
+      const from = p.t;
       p.t = t;
+      if (t !== from) carryNight(from, t);
       return true;
+    }
+    // A dragged edge lands on a point within reach, and never makes Night shorter
+    // than a quarter of an hour.
+    function moveNight(edge, t) {
+      t = wrap(t);
+      const near = points.map((p) => p.t).filter((pt) => Math.abs(wrap(pt - t + DAY / 2) - DAY / 2) <= NIGHT_SNAP)
+        .sort((a, b) => Math.abs(wrap(a - t + DAY / 2) - DAY / 2) - Math.abs(wrap(b - t + DAY / 2) - DAY / 2))[0];
+      if (near !== undefined) t = near;
+      const other = edge === 'start' ? night.end : night.start;
+      if (Math.abs(wrap(t - other + DAY / 2) - DAY / 2) < NIGHT_MIN) return;
+      night[edge] = t;
     }
     function setStrength(p, v) { if (p.mode !== 'normal') p.v = clamp(v, 0, 1); }
     function setBrightness(p, b) { p.b = clamp(b, MIN_BRIGHTNESS, 1); }
@@ -507,7 +592,11 @@ const Curve = (() => {
       }
       graph.setPointerCapture(e.pointerId);
       const node = e.target.closest('.g-node');
-      if (node) {
+      const edge = !node && e.target.closest('.g-night-edge');
+      if (edge) {
+        drag = { kind: 'night', edge: edge.dataset.edge, x: q.x, moved: false };
+        graph.classList.add('dragging');
+      } else if (node) {
         sel = node.dataset.id;
         const p = selPoint();
         drag = { kind: 'point', id: p.id, dx: q.x - xOf(p.t), dy: q.y - yOf(p.v), x: q.x, y: q.y, moved: false };
@@ -522,12 +611,19 @@ const Curve = (() => {
       const q = local(e);
       if (!drag) {
         const over = e.target.closest('.g-node, .g-cluster, .zoom-out');
-        hover = hoverAt(q.x, !over && onLine(q));
-        graph.dataset.cursor = hover.add ? 'add' : '';
+        const edge = !over && e.target.closest('.g-night-edge');
+        hover = edge ? { t: night[edge.dataset.edge], edge: edge.dataset.edge } : hoverAt(q.x, !over && onLine(q));
+        graph.dataset.cursor = edge ? 'edge' : hover.add ? 'add' : '';
         render();
         return;
       }
-      if (drag.kind === 'point') {
+      if (drag.kind === 'night') {
+        if (!drag.moved && Math.abs(q.x - drag.x) < 3) return;
+        drag.moved = true;
+        const t = tOf(q.x);
+        moveNight(drag.edge, e.shiftKey ? Math.round(t) : Math.round(t / 5) * 5);
+        commitNight();
+      } else if (drag.kind === 'point') {
         if (!drag.moved && Math.hypot(q.x - drag.x, q.y - drag.y) < 3) return;
         drag.moved = true;
         const p = points.find((r) => r.id === drag.id);
@@ -667,8 +763,13 @@ const Curve = (() => {
     return {
       // New state from main. Ignored mid-drag, and while our own edit is still
       // on its way back, so the line never jumps under the pointer.
-      update(config, isEnabled) {
+      update(config, isEnabled, nightConfig) {
         enabled = isEnabled;
+        if (nightConfig) {
+          const json = JSON.stringify(nightConfig);
+          if (nightPending && (json === nightPending.json || Date.now() - nightPending.at > 1500)) nightPending = null;
+          if (!nightPending && !(drag && drag.kind === 'night')) night = nightFromConfig(nightConfig);
+        }
         const json = JSON.stringify(config);
         if (pending) {
           if (json === pending.json || Date.now() - pending.at > 1500) pending = null;
@@ -696,5 +797,5 @@ const Curve = (() => {
     };
   }
 
-  return { createEditor, drawStrip, sample, fromConfig, describe, clock, setModes, nowMinute };
+  return { createEditor, drawStrip, sample, fromConfig, describe, clock, setModes, nowMinute, inNight, nightFromConfig };
 })();

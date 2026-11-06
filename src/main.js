@@ -9,6 +9,8 @@ const filter = require('./screen/filter');
 const { MODES, MODE_IDS, isMode, nextMode } = require('./screen/matrix');
 const store = require('./store');
 const scheduler = require('./scheduler');
+const night = require('./night');
+const appearanceControl = require('./appearance');
 const net = require('net');
 
 const MAC = process.platform === 'darwin';
@@ -26,6 +28,8 @@ const WINDOW_HEIGHT = 492;
 const BACKGROUND = { dark: '#161412', light: '#F4EEE6' };
 
 const WATCHDOG_MS = 2000;
+// Night is checked as often as the schedule ticks: a quarter-minute late at worst.
+const NIGHT_TICK_MS = 15000;
 // How long after launch or wake the watchdog writes outright instead of trusting
 // the readback. Long enough to outlast a slow sign-in and everything it starts.
 const SETTLE_MS = 3 * 60 * 1000;
@@ -34,6 +38,7 @@ let win = null;
 let tray = null;
 let timer = null;
 let watchdog = null;
+let nightTimer = null;
 let settleUntil = 0;
 let quitting = false;
 // A launch carrying a CLI command starts hidden, so terminal use never pops
@@ -56,6 +61,7 @@ function pushState() {
     version: app.getVersion(),
     scheduleDriving: timer ? timer.isDriving() : false,
     scheduleDim: timer ? timer.dim() : 1,
+    appearance: { available: !!nightLook, status: nightLook ? nightLook.status() : 'off' },
   };
   if (win && !win.isDestroyed()) win.webContents.send('state:changed', payload);
   return payload;
@@ -220,7 +226,10 @@ function syncTray() {
   if (!tray) return;
   const { mode } = store.get();
   tray.setImage(trayImage(mode));
-  tray.setToolTip(`fckBlue · ${MODES[mode].label}`);
+  // A missing permission is said here, quietly, rather than in a dialog at night.
+  const look = nightLook ? nightLook.status() : 'off';
+  const needs = look === 'needs-permission' || look === 'denied' ? ' · Dark appearance needs permission' : '';
+  tray.setToolTip(`fckBlue · ${MODES[mode].label}${needs}`);
   buildTrayMenu();
 }
 
@@ -239,6 +248,26 @@ function setMode(mode, intensity, { animate = false, bySchedule = false } = {}) 
   applyCurrent({ animate });
   if (store.get().mode !== before) syncTray();
   pushState();
+}
+
+// --- night ------------------------------------------------------------------
+
+const nightLook = (() => {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return null;
+  return appearanceControl.create({
+    backend: require(MAC ? './appearance/mac' : './appearance/win'),
+    getState: () => ({ night: store.get().schedule.night, appearance: store.get().appearance }),
+    save: (patch) => store.save({ appearance: { ...store.get().appearance, ...patch } }),
+    onStatus: () => {
+      syncTray();
+      pushState();
+    },
+  });
+})();
+
+// The start or end of Night: the appearance follows.
+function nightTick() {
+  if (nightLook) nightLook.tick().then(pushState);
 }
 
 // --- schedule -------------------------------------------------------------
@@ -462,6 +491,21 @@ function registerIpc() {
     store.save({ schedule: { ...store.get().schedule, ...patch } });
     // Edits follow through while the schedule drives; flipping it on takes the screen now.
     timer.refresh({ fire: patch.enabled === true && !wasEnabled });
+    if (patch.night) nightTick();
+    syncTray();
+    return pushState();
+  });
+
+  ipcMain.handle('appearance:set', async (_e, on) => {
+    if (!nightLook) return pushState();
+    if (on === true) await nightLook.enable();
+    else await nightLook.disable();
+    syncTray();
+    return pushState();
+  });
+
+  ipcMain.handle('appearance:allow', async () => {
+    if (nightLook) await nightLook.allow();
     syncTray();
     return pushState();
   });
@@ -566,6 +610,12 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
 
     powerMonitor.on('resume', settle);
     powerMonitor.on('unlock-screen', settle);
+    powerMonitor.on('resume', nightTick);
+    powerMonitor.on('unlock-screen', nightTick);
+
+    // Night, and a pending restore left by a crash, are dealt with from launch on.
+    nightTimer = setInterval(nightTick, NIGHT_TICK_MS);
+    nightTick();
 
     // A monitor arriving or leaving changes which ramps there are to write.
     const displaysChanged = () => {
@@ -591,7 +641,10 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
   app.on('will-quit', () => {
     const steps = [
       () => clearInterval(watchdog),
+      () => clearInterval(nightTimer),
       () => timer.stop(),
+      // Like the colour: whatever fckBlue switched goes back when it quits.
+      () => nightLook && nightLook.restoreSync(),
       () => store.flush(),
       () => globalShortcut.unregisterAll(),
       () => filter.shutdown(),
