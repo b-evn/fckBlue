@@ -502,6 +502,20 @@ el.zoomValue.addEventListener('click', fit);
 el.zoomValue.title = 'Fit to a reading width';
 el.more.addEventListener('click', () => api.menu());
 
+// On Windows the bar draws its own window controls; a Mac keeps its traffic lights.
+if (!MAC) {
+  $('window-controls').hidden = false;
+  const maximize = $('win-maximize');
+  $('win-minimize').addEventListener('click', () => api.windowControl('minimize'));
+  maximize.addEventListener('click', () => api.windowControl('maximize'));
+  $('win-close').addEventListener('click', () => api.windowControl('close'));
+  api.onMaximized((maximized) => {
+    maximize.title = maximized ? 'Restore' : 'Maximize';
+    maximize.setAttribute('aria-label', maximize.title);
+    maximize.querySelector('use').setAttribute('href', maximized ? '#i-restore' : '#i-maximize');
+  });
+}
+
 el.page.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter') return;
   const n = Number(el.page.value);

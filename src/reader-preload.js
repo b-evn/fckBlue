@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('reader', {
   setImage: (id, kind) => ipcRenderer.send('reader:image', { id, kind }),
   openIn: () => ipcRenderer.invoke('reader:open-in'),
   menu: () => ipcRenderer.send('reader:menu'),
+  windowControl: (action) => ipcRenderer.send('reader:window', action),
+  onMaximized: (handler) => ipcRenderer.on('reader:maximized', (_e, maximized) => handler(maximized)),
   // A PDF dropped on the reader opens in a window of its own.
   openDropped: (file) => ipcRenderer.send('reader:open-path', webUtils.getPathForFile(file)),
   openLink: (url) => ipcRenderer.send('reader:open-path', url),

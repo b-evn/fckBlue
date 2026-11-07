@@ -379,10 +379,11 @@ async function open(file, { fetched = false, source = null, hidden = false } = {
     show: false,
     title: path.basename(file).replace(/\.(pdf|epub)$/i, ''),
     backgroundColor: DESK,
-    // The page draws its own bar; the window's controls sit inside it.
+    // The page draws its own bar. On a Mac the traffic lights sit inside it; on
+    // Windows the bar draws its own minimize, maximize and close.
     ...(MAC
       ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } }
-      : { titleBarStyle: 'hidden', titleBarOverlay: { color: '#161412', symbolColor: '#A39A90', height: 46 } }),
+      : { titleBarStyle: 'hidden' }),
     webPreferences: {
       preload: path.join(__dirname, 'reader-preload.js'),
       contextIsolation: true,
@@ -399,6 +400,10 @@ async function open(file, { fetched = false, source = null, hidden = false } = {
   // fckBlue lives in the menu bar, but a document is something you switch to:
   // while a reader is open, fckBlue has a Dock icon and a place in ⌘-Tab.
   if (MAC && !hidden && app.dock) app.dock.show();
+  // The bar's maximize button turns to restore and back.
+  for (const name of ['maximize', 'unmaximize']) {
+    win.on(name, () => win.webContents.send('reader:maximized', win.isMaximized()));
+  }
   win.on('closed', () => {
     windows.delete(id);
     if (book) books.delete(book);
@@ -544,6 +549,15 @@ function registerIpc() {
   ipcMain.handle('reader:open-in', async (event) => {
     const entry = entryFor(event);
     return entry ? openIn(entry) : null;
+  });
+
+  // The bar's own window controls, on Windows.
+  ipcMain.on('reader:window', (event, action) => {
+    const entry = entryFor(event);
+    if (!entry || entry.win.isDestroyed()) return;
+    if (action === 'minimize') entry.win.minimize();
+    else if (action === 'maximize') entry.win.isMaximized() ? entry.win.unmaximize() : entry.win.maximize();
+    else if (action === 'close') entry.win.close();
   });
 
   ipcMain.on('reader:open-path', (_event, file) => {
