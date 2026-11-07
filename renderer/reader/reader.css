@@ -337,7 +337,7 @@ body.night .book { --book-paper: var(--paper); --book-ink: var(--ink); }
    their colours a little dimmed at night; paper-like ones darken with the page. */
 .book img { display: block; max-width: 100%; height: auto; margin: 1.2em auto; border-radius: 2px; }
 .book img:not(.img-photo):not(.img-doc) { visibility: hidden; }
-body.night .book img.img-photo { filter: brightness(var(--photo, 0.78)); }
+body.night .book img.img-photo { filter: url(#fck-photo) brightness(var(--photo, 0.78)); }
 body.night .book img.img-doc { filter: url(#fck-darken); }
 ::highlight(fck-find) { background-color: rgba(255, 194, 51, 0.28); }
 ::highlight(fck-find-current) { background-color: color-mix(in srgb, var(--ink) 50%, transparent); }

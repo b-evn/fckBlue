@@ -89,6 +89,14 @@ const photo = (dark = false) => picture(200, 150, (u, v) => {
   ];
 });
 
+// A harsh blue sky over warm ground, shaded so it reads as a photo, and a thin
+// blue post standing on the ground.
+const bluePhoto = () => picture(200, 150, (u, v, x) => {
+  if (v >= 0.6 && x >= 100 && x < 102) return [20, 60, 240];
+  if (v < 0.6) return [clamp(10 + 30 * u), clamp(40 + 60 * v), clamp(235 + 20 * Math.sin(u * 5))];
+  return [clamp(200 + 30 * Math.sin(u * 9)), clamp(110 + 20 * v), clamp(50 + 20 * u)];
+});
+
 // A product shot: a shaded, coloured object on a white ground.
 const product = () => picture(200, 200, (u, v) => {
   const d = Math.hypot(u - 0.5, v - 0.55);
@@ -135,6 +143,11 @@ const PAGES = {
     // A dark photo; a white scale bar and a white label on it; a white caption panel with black text.
     content: `q 400 0 0 300 100 400 cm /D Do Q\n1 1 1 rg 130 430 80 6 re f\n${text(380, 660, 20, 'B', '1 1 1')}1 1 1 rg 260 420 220 60 re f\n${text(275, 445, 14, 'Caption on a panel')}`,
   },
+  blue: {
+    images: { B: bluePhoto() },
+    content: `q 400 0 0 300 100 400 cm /B Do Q
+`,
+  },
   lineart: {
     images: { L: lineArt() },
     content: `q 400 0 0 300 100 400 cm /L Do Q\n`,
@@ -154,4 +167,4 @@ const PAGES = {
   },
 };
 
-module.exports = { pdf, PAGES, W, H, photo, product, scan, lineArt };
+module.exports = { pdf, PAGES, W, H, photo, bluePhoto, product, scan, lineArt };

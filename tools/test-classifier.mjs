@@ -1,7 +1,7 @@
 // Photo or paper? The Night Reader's image judge on synthetic pictures.
 // Run with: node tools/test-classifier.mjs
 import { createRequire } from 'module';
-import { imageStats, decide, darkenRGB, LOOKS, DEFAULT_LOOK } from '../renderer/reader/dark.js';
+import { imageStats, decide, darkenRGB, tameRGB, LOOKS, DEFAULT_LOOK } from '../renderer/reader/dark.js';
 
 const require = createRequire(import.meta.url);
 const { photo, product, scan, lineArt } = require('./fixtures/make-pdfs.js');
@@ -97,6 +97,23 @@ for (const [name, look] of Object.entries(LOOKS)) {
 // A weight under 1 lifts a half-covered text edge: strokes keep their body.
 const edge = darkenRGB([128, 128, 128]);
 check(edge[0] > darkenRGB([128, 128, 128], { ...LOOKS.ember, weight: 1 })[0], `the weight correction thickens anti-aliased edges: ${edge}`);
+
+// Photos at night: strong blues tamed, everything else left as it was.
+const lum = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+const blue = tameRGB([0, 0, 255]);
+check(blue[2] < 110 && Math.abs(lum(blue) - lum([0, 0, 255])) < 3, `a pure blue in a photo becomes a dark navy of the same lightness: ${blue}`);
+const royal = tameRGB([65, 105, 225]);
+check(royal[2] - Math.max(royal[0], royal[1]) < 40 && royal[2] > Math.max(royal[0], royal[1]), `a royal blue becomes a slate, still a little blue: ${royal}`);
+const sky = tameRGB([200, 220, 255]);
+check(255 - sky[2] < 20, `a pale sky barely changes: ${sky}`);
+const navy = tameRGB([0, 0, 110]);
+check(navy[2] / 110 > (blue[2] / 255) * 1.4, `a deep navy is tamed much less than a bright blue: ${navy} vs ${blue}`);
+const detail = tameRGB([20, 60, 240], 0);
+check(detail.join() === '20,60,240', `a blue detail too small to be an area keeps its colour: ${detail}`);
+for (const c of [[255, 0, 0], [0, 255, 0], [0, 255, 255], [255, 0, 255], [230, 180, 120], [128, 128, 128], [255, 255, 255], [0, 0, 0]]) {
+  const t = tameRGB(c);
+  check(t.every((v, i) => Math.abs(v - c[i]) <= 1), `${c} is not blue and stays as it was: ${t}`);
+}
 
 if (failed) process.exit(1);
 console.log('image judge: all checks passed');

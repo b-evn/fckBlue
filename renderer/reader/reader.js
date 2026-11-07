@@ -5,7 +5,7 @@
 // place.
 
 import * as pdfjsLib from '/node_modules/pdfjs-dist/build/pdf.mjs';
-import { createDarkener, darkenFilter, LOOKS, DEFAULT_LOOK } from './dark.js';
+import { createDarkener, darkenFilter, tameFilter, LOOKS, DEFAULT_LOOK } from './dark.js';
 import { openBook } from './book.js';
 import { tidyTitle } from './titles.js';
 
@@ -36,6 +36,13 @@ for (const svg of document.querySelectorAll('.pip svg, .pip-big')) svg.innerHTML
 // One choice of ink for every reader.
 let ink = DEFAULT_LOOK;
 let look = LOOKS[DEFAULT_LOOK];
+{
+  const t = tameFilter();
+  $('fck-ph-target').setAttribute('values', t.target);
+  $('fck-ph-blue').setAttribute('tableValues', t.blue);
+  $('fck-ph-bright').setAttribute('tableValues', t.bright);
+  $('fck-ph-area').setAttribute('tableValues', t.area);
+}
 function applyLook(next) {
   look = next;
   const f = darkenFilter(look);

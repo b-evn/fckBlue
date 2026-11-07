@@ -24,6 +24,41 @@
         <feColorMatrix id="fck-dk-ink" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
       </filter>
 
+      <!-- Photos at night: strong blues pulled toward a warm grey of the same
+           lightness. The weight is how far blue stands above red and above green,
+           times how bright the blue is, multiplied in as alphas. Blue areas
+           thinner than a detail drop out of it (shrink, grow back, soften the
+           edge), and the target colour is laid over the photo at what is left.
+           dark.js fills in the numbers, and the sizes for each page; the sizes
+           here are for a book's images, in CSS pixels. -->
+      <filter id="fck-photo" color-interpolation-filters="sRGB">
+        <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -1 0 1 0 0" result="br" />
+        <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 -1 1 0 0" result="bg" />
+        <feComposite in="br" in2="bg" operator="in" result="excess" />
+        <feComponentTransfer in="excess" result="blue">
+          <feFuncA id="fck-ph-blue" type="table" tableValues="0 0" />
+        </feComponentTransfer>
+        <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0" result="b" />
+        <feComponentTransfer in="b" result="bright">
+          <feFuncA id="fck-ph-bright" type="table" tableValues="0 0" />
+        </feComponentTransfer>
+        <feComposite in="blue" in2="bright" operator="in" result="weight" />
+        <feComponentTransfer in="weight" result="area">
+          <feFuncA id="fck-ph-area" type="table" tableValues="0 0" />
+        </feComponentTransfer>
+        <feMorphology id="fck-ph-erode" in="area" operator="erode" radius="4" result="shrunk" />
+        <feMorphology id="fck-ph-dilate" in="shrunk" operator="dilate" radius="6" result="grown" />
+        <feGaussianBlur id="fck-ph-soften" in="grown" stdDeviation="1" result="big" />
+        <feComposite in="weight" in2="big" operator="in" result="amount" />
+        <feColorMatrix id="fck-ph-target" in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1" result="target" />
+        <feComposite in="target" in2="amount" operator="in" result="tinted" />
+        <feComposite in="tinted" in2="SourceAlpha" operator="in" result="over" />
+        <feMerge>
+          <feMergeNode in="SourceGraphic" />
+          <feMergeNode in="over" />
+        </feMerge>
+      </filter>
+
       <!-- Night Pip: the app's glass, carrying a lantern of the ink's colour. -->
       <linearGradient id="np-fill" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#2E2823" stop-opacity="0.92" />

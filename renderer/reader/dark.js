@@ -2,7 +2,7 @@
 // a lightness invert that keeps hue: paper goes near-black, ink warm off-white.
 // Photos are the exception. pdf.js reports every image it draws, each one is
 // judged on its own pixels, and where a photo shows, the page keeps its real
-// colours, a little dimmed, instead.
+// colours, a little dimmed and with strong blues tamed, instead.
 //
 // Where a photo shows is found by drawing the page a second time with only the
 // photos (M), so clipping, stacking, opacity and soft masks stay pdf.js's job.
@@ -10,7 +10,7 @@
 // it, except a light panel laid over a photo, such as a caption box or a
 // screenshot inset: a third pass (P) finds those, and they darken with the page.
 //
-//   out = mix(darken(A), A × photo level, M.alpha × (1 − P.alpha))
+//   out = mix(darken(A), tame(A) × photo level, M.alpha × (1 − P.alpha))
 
 // --- the colour --------------------------------------------------------------------
 
@@ -59,6 +59,85 @@ function darkenRGB([r, g, b], look = LOOKS[DEFAULT_LOOK]) {
   return x.map((v, c) => {
     const inverted = clamp((1 - y) + look.chroma * (v - y)) ** look.weight;
     return Math.round(clamp((look.paper[c] + (look.ink[c] - look.paper[c]) * inverted) / 255) * 255);
+  });
+}
+
+// --- the photos --------------------------------------------------------------------
+//
+// Photos keep their colours, except a strong blue, the colour that glares most
+// on a dark page. Three things decide how much a pixel is tamed:
+// - how blue it is: how far blue stands above both red and green, so a cyan or
+//   a magenta, near zero on one side, barely counts, and a pale sky counts little;
+// - how bright that blue is: a bright blue glares, a deep navy hardly does;
+// - how big the blue area is: a sky or a blue slide fills the eye, a blue
+//   label, a pair of eyes or a line in a chart does not, and keeps its colour.
+//   The blue areas are shrunk by a share of the page width and grown back (a
+//   morphological opening): what is thinner than twice that vanishes, what is
+//   bigger comes back with its edges where they were, so no rim of untamed
+//   blue is left around a boat in a blue sky.
+// Tamed means pulled toward a warm grey of the same lightness, keeping a little
+// of its hue: pure blue becomes a dark navy, a royal blue a slate.
+//   w = strength × blue(√((b − r)⁺ (b − g)⁺)) × bright(b) × big
+//   target_c = warm_c Y + keep (x_c − Y)
+//   out_c = x_c + w (target_c − x_c)
+const TAME = {
+  blue: [0.04, 0.5], // smoothstep on the blue excess
+  bright: [0.2, 0.85, 0.35], // smoothstep on the blue channel, and the share a dark blue still gets
+  area: [0.05, 0.2], // smoothstep on the weight: what counts as part of a blue area
+  detail: 0.006, // half the width of a blue detail that keeps its colour, as a share of the page width
+  strength: 0.85,
+  keep: 0.25,
+  warm: [1.06, 1, 0.85],
+};
+const TABLE = 128;
+const smoothstep = (a, b, v) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+// The weight before the size test, in two factors the filter multiplies as alphas.
+const blueFactor = (p) => TAME.strength * smoothstep(TAME.blue[0], TAME.blue[1], Math.sqrt(p));
+const brightFactor = (b) => TAME.bright[2] + (1 - TAME.bright[2]) * smoothstep(TAME.bright[0], TAME.bright[1], b);
+const areaFactor = (w) => smoothstep(TAME.area[0], TAME.area[1], w);
+
+const tableOf = (fn) => Array.from({ length: TABLE + 1 }, (_, i) => +fn(i / TABLE).toFixed(4)).join(' ');
+
+// The numbers for #fck-photo: the target colour, and each factor as a table.
+function tameFilter() {
+  const target = [0, 1, 2].map((c) => [...[0, 1, 2].map((i) => (i === c ? TAME.keep : 0) + (TAME.warm[c] - TAME.keep) * LUMA[i]), 0, 0]);
+  target.push([0, 0, 0, 0, 1]);
+  return { target: fmt(target), blue: tableOf(blueFactor), bright: tableOf(brightFactor), area: tableOf(areaFactor) };
+}
+
+// The size test for a page drawn this many pixels wide: shrink by `erode`,
+// grow back a little further, and soften the edge inside that margin.
+function tameSize(pageWidth) {
+  const erode = Math.max(1, Math.round(pageWidth * TAME.detail));
+  const soften = Math.max(0.5, erode / 4);
+  return { erode, dilate: erode + Math.ceil(soften * 2), soften };
+}
+
+// Sets the size test of #fck-photo for a page drawn this many pixels wide.
+function sizeTameFilter(pageWidth) {
+  const size = tameSize(pageWidth);
+  const set = (id, attr, v) => {
+    const node = document.getElementById(id);
+    if (node) node.setAttribute(attr, String(v));
+  };
+  set('fck-ph-erode', 'radius', size.erode);
+  set('fck-ph-dilate', 'radius', size.dilate);
+  set('fck-ph-soften', 'stdDeviation', size.soften);
+}
+
+// The same on one colour. `big` is 1 inside a blue area, 0 on a blue detail.
+function tameRGB([r, g, b], big = 1) {
+  const x = [r / 255, g / 255, b / 255];
+  const y = LUMA[0] * x[0] + LUMA[1] * x[1] + LUMA[2] * x[2];
+  const w0 = blueFactor(Math.max(0, x[2] - x[0]) * Math.max(0, x[2] - x[1])) * brightFactor(x[2]);
+  const w = w0 * big * areaFactor(w0);
+  return x.map((v, c) => {
+    const target = TAME.warm[c] * y + TAME.keep * (v - y);
+    return Math.round(Math.min(1, Math.max(0, v + (target - v) * w)) * 255);
   });
 }
 
@@ -478,12 +557,14 @@ function createDarkener({ pdfjsLib, isNight, overrideFor, photoLevel = () => LOO
         m.globalCompositeOperation = 'destination-out';
         m.drawImage(cover, 0, 0);
       }
-      // The real page where photos show, at photo level, through the mask.
+      // The real page where photos show, strong blues tamed, at photo level, through the mask.
       const photo = document.createElement('canvas');
       photo.width = rect.w;
       photo.height = rect.h;
       const p = photo.getContext('2d');
-      p.filter = `brightness(${photoLevel()})`;
+      const t = params.transform || [1, 0, 0, 1, 0, 0];
+      sizeTameFilter(params.viewport.width * t[0]);
+      p.filter = `url(#fck-photo) brightness(${photoLevel()})`;
       p.drawImage(canvas, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
       p.filter = 'none';
       p.globalCompositeOperation = 'destination-in';
@@ -574,4 +655,4 @@ function createDarkener({ pdfjsLib, isNight, overrideFor, photoLevel = () => LOO
   };
 }
 
-export { createDarkener, imageStats, decide, darkenFilter, darkenRGB, LOOKS, DEFAULT_LOOK };
+export { createDarkener, imageStats, decide, darkenFilter, darkenRGB, tameFilter, tameRGB, tameSize, LOOKS, DEFAULT_LOOK };

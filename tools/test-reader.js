@@ -66,18 +66,22 @@ async function openCase(name) {
   return win;
 }
 
-// The fixture's own picture function, scaled to photo level, at a page point.
-const { photo, product } = require('./fixtures/make-pdfs');
-function expected(img, x, y, ix, iy, iw, ih) {
+// The fixture's own picture function, strong blues tamed and scaled to photo
+// level, at a page point.
+const { photo, bluePhoto, product } = require('./fixtures/make-pdfs');
+let tameRGB;
+function original(img, x, y, ix, iy, iw, ih) {
   const u = (x - ix) / iw;
   const v = (iy + ih - y) / ih;
   const px = Math.min(img.w - 1, Math.floor(u * img.w));
   const py = Math.min(img.h - 1, Math.floor(v * img.h));
   const o = (py * img.w + px) * 3;
-  return [img.rgb[o], img.rgb[o + 1], img.rgb[o + 2]].map((c) => c * PHOTO);
+  return [img.rgb[o], img.rgb[o + 1], img.rgb[o + 2]];
 }
+const expected = (...args) => tameRGB(original(...args)).map((c) => c * PHOTO);
 
 app.whenReady().then(async () => {
+  ({ tameRGB } = await import('../renderer/reader/dark.js'));
   reader.init({ getNight: () => ({ on: true, phase: 'early' }) });
 
   {
@@ -98,6 +102,20 @@ app.whenReady().then(async () => {
     const want = expected(photo(), 300, 550, 100, 400, 400, 300);
     check(r && near(r.points[0], want, 14), `photo: keeps its colours, a little dimmed (${r && r.points[0]} vs ${want.map(Math.round)})`);
     check(r && r.regions[0].red > 100, 'photo: its caption below is written in the ink');
+    win.destroy();
+  }
+
+  {
+    const win = await openCase('blue');
+    const r = await probe(win, [at(300, 640), at(290, 430), at(302, 450)]);
+    const sky = original(bluePhoto(), 300, 640, 100, 400, 400, 300);
+    const want = expected(bluePhoto(), 300, 640, 100, 400, 400, 300);
+    check(r && near(r.points[0], want, 14), `blue photo: a harsh blue sky is tamed (${r && r.points[0]} vs ${want.map(Math.round)}, was ${sky})`);
+    check(r && r.points[0][2] < sky[2] * PHOTO * 0.6, `blue photo: with much less blue in it (${r && r.points[0][2]} vs ${Math.round(sky[2] * PHOTO)})`);
+    const ground = expected(bluePhoto(), 290, 430, 100, 400, 400, 300);
+    check(r && near(r.points[1], ground, 14), `blue photo: the warm ground keeps its colours (${r && r.points[1]} vs ${ground.map(Math.round)})`);
+    const post = original(bluePhoto(), 302, 450, 100, 400, 400, 300).map((c) => c * PHOTO);
+    check(r && near(r.points[2], post, 24), `blue photo: a thin blue post is a detail and keeps its colour (${r && r.points[2]} vs ${post.map(Math.round)})`);
     win.destroy();
   }
 
