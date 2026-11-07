@@ -300,8 +300,11 @@ async function readerShots() {
 
 // One reader window, day on the left of a slider and night on its right. The
 // page's set(split) moves the slider; split is a fraction of the window's width.
+// The window is shown larger than it was laid out, so the page reads at README size.
 const READING_W = 1280;
-const READING_H = 770;
+const READING_H = 990;
+const SHOW_W = 1170;
+const SHOW_H = Math.round(READER_H * SHOW_W / READER_W);
 function reading(t, shots) {
   // Labelled the way the reader's own Night chip is: a quiet pill on the dark bar colour.
   const pill = (side, text) => `<div style="position:absolute;bottom:16px;${side}:16px;padding:6px 13px;border-radius:999px;
@@ -311,7 +314,7 @@ function reading(t, shots) {
   return page(t, READING_W, READING_H, `<div class="frame" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px">
     <div style="position:absolute;left:-120px;top:-160px;width:760px;height:760px;border-radius:50%;
       background:radial-gradient(circle, rgba(255,45,45,0.14), rgba(255,45,45,0) 62%)"></div>
-    <div id="win" style="position:relative;width:${READER_W}px;height:${READER_H}px;border-radius:14px;overflow:hidden;border:1px solid ${t.line};
+    <div id="win" style="position:relative;width:${SHOW_W}px;height:${SHOW_H}px;border-radius:14px;overflow:hidden;border:1px solid ${t.line};
       box-shadow:0 30px 60px -20px rgba(0,0,0,0.55),0 10px 24px -12px rgba(0,0,0,0.4)">
       <img src="data:image/png;base64,${shots.day}" style="position:absolute;inset:0;width:100%;height:100%">
       <img id="night" src="data:image/png;base64,${shots.night}" style="position:absolute;inset:0;width:100%;height:100%">
@@ -329,7 +332,7 @@ function reading(t, shots) {
   </div>
   <script>
     function set(split) {
-      const x = Math.round(split * ${READER_W});
+      const x = Math.round(split * ${SHOW_W});
       document.getElementById('night').style.clipPath = 'inset(0 0 0 ' + x + 'px)';
       document.getElementById('bar').style.left = x + 'px';
       // Pip turns drowsy once most of the page is night.
@@ -343,14 +346,16 @@ function reading(t, shots) {
 
 // The loop: hold on day, sweep to night, hold, sweep back. Only the strip the
 // slider crossed changes from one frame to the next, so the APNG stays small.
-// 1.4x, not the 2x of the stills: every frame adds to the file, and an offscreen
-// window is no taller than the screen.
+// 1.4x, not the 2x of the stills: every frame adds to the file. An offscreen
+// window is no taller than the screen, so each frame is drawn in two halves.
 const ART_SCALE = 1.4;
 const FRAME_MS = 45;
+const HALF = READING_H / 2;
 async function readingAnimation(t, shots) {
   const win = new BrowserWindow({
-    show: false, frame: false, enableLargerThanScreen: true, useContentSize: true,
-    width: READING_W * ART_SCALE, height: READING_H * ART_SCALE, webPreferences: { offscreen: true },
+    show: false, frame: false, transparent: true, backgroundColor: '#00000000',
+    enableLargerThanScreen: true, useContentSize: true,
+    width: READING_W * ART_SCALE, height: HALF * ART_SCALE, webPreferences: { offscreen: true },
   });
   const file = path.join(scratch, 'reading.html');
   fs.writeFileSync(file, reading(t, shots));
@@ -370,11 +375,16 @@ async function readingAnimation(t, shots) {
   const frames = [];
   const delays = [];
   let size = null;
+  const half = async (n) => {
+    await win.webContents.executeJavaScript(`document.body.style.transform = 'translateY(-${n * HALF}px)'; new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    return win.webContents.capturePage();
+  };
   for (const step of steps) {
-    await win.webContents.executeJavaScript(`set(${step.split}); new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
-    const image = await win.webContents.capturePage();
-    size = image.getSize();
-    const bgra = image.toBitmap();
+    await win.webContents.executeJavaScript(`set(${step.split})`);
+    const top = await half(0);
+    const bottom = await half(1);
+    size = { width: top.getSize().width, height: top.getSize().height + bottom.getSize().height };
+    const bgra = Buffer.concat([top.toBitmap(), bottom.toBitmap()]);
     const rgba = Buffer.alloc(bgra.length);
     for (let i = 0; i < bgra.length; i += 4) {
       rgba[i] = bgra[i + 2];
