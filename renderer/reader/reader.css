@@ -212,8 +212,6 @@ body.with-contents #container { left: 300px; }
 .contents-head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); }
 .contents-head b { font-family: var(--font-display); font-size: 13px; font-weight: 650; letter-spacing: -0.01em; }
 .contents-list { flex: 1; overflow: auto; margin: 0; padding: 8px 8px 24px; list-style: none; }
-.contents-list::-webkit-scrollbar { width: 10px; }
-.contents-list::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; border: 3px solid var(--window); }
 .contents-list button {
   position: relative;
   display: flex; align-items: baseline; gap: 10px; width: 100%;
@@ -259,9 +257,9 @@ body:not(.night) .contents-list button[aria-current="true"]::before { background
 /* the desk and its pages -------------------------------------------------------------- */
 
 #container { position: absolute; inset: var(--bar) 0 0 0; overflow: auto; outline: none; }
-#container::-webkit-scrollbar { width: 12px; height: 12px; }
-#container::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; border: 4px solid var(--desk); }
-#container::-webkit-scrollbar-thumb:hover { background: var(--faint); }
+/* No visible scrollbars in the reader; scrolling still works. */
+#container, .contents-list { scrollbar-width: none; }
+#container::-webkit-scrollbar, .contents-list::-webkit-scrollbar { display: none; }
 
 .pdfViewer { padding: 28px 0 56px; }
 /* Sheets on a desk: a hairline edge and a soft shadow, so a dark page still reads as a page. */

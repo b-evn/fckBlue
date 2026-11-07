@@ -629,7 +629,7 @@ function showChoice(x, y, hit, page) {
 document.addEventListener('pointerdown', (event) => {
   if (!choice.contains(event.target)) choice.hidden = true;
   // The greeting goes at the first click anywhere; the live bubble stays while
-  // you read, scrollbar included, until Pip or Esc closes it.
+  // you read, until Pip or Esc closes it.
   if (!live && !el.say.contains(event.target) && !el.pip.contains(event.target)) hideSay();
 });
 document.addEventListener('keydown', (event) => {
