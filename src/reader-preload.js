@@ -21,5 +21,21 @@ contextBridge.exposeInMainWorld('reader', {
   openLink: (url) => ipcRenderer.send('reader:open-path', url),
   setMarks: (marks) => ipcRenderer.send('reader:marks', marks),
   search: (text) => ipcRenderer.send('reader:search', text),
+  screenOff: () => ipcRenderer.invoke('reader:screen-off'),
 });
 
+// Reading aloud: sentences go to main, which speaks them through OmniVoice and
+// sends back each piece of audio with the words it says.
+contextBridge.exposeInMainWorld('speech', {
+  available: () => ipcRenderer.invoke('speech:available'),
+  warm: (start = false) => ipcRenderer.send('speech:warm', start),
+  start: (id, text, speed) => ipcRenderer.send('speech:start', { id, text, speed }),
+  more: (id, text) => ipcRenderer.send('speech:more', { id, text }),
+  end: (id) => ipcRenderer.send('speech:more', { id, end: true }),
+  stop: (id) => ipcRenderer.send('speech:stop', { id }),
+  setSpeed: (speed) => ipcRenderer.send('speech:speed', speed),
+  onStatus: (handler) => ipcRenderer.on('speech:status', (_e, m) => handler(m)),
+  onPiece: (handler) => ipcRenderer.on('speech:piece', (_e, m) => handler(m)),
+  onDone: (handler) => ipcRenderer.on('speech:done', (_e, m) => handler(m)),
+  onError: (handler) => ipcRenderer.on('speech:error', (_e, m) => handler(m)),
+});

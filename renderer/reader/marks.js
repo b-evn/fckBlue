@@ -1,6 +1,6 @@
 // Marks you make in a document, and the menu that makes them. Select text and a
 // small menu opens beside it: three highlight colours, underline and strike
-// through, a note, copying it, finding it, looking it up.
+// through, a note, reading it aloud, copying it, finding it, looking it up.
 // Click a mark later and the same menu offers to change or remove it.
 //
 // The three highlights differ in shape as well as colour (a wash, a double
@@ -201,6 +201,8 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
         { icon: 'i-strike', on: coveredAll('strike', spans), title: coveredAll('strike', spans) ? 'Remove strike-through' : 'Strike through', run: () => { apply('strike', spans, quoteOf); clear(); } },
         { icon: 'i-note', title: 'Note', run: () => noteFor(spans, rect) },
       ] },
+      { icon: 'i-speak', label: 'Speak', hint: 'the selection', run: () => { actions.speak(spans); clear(); } },
+      { icon: 'i-listen', label: 'Read from here', run: () => { actions.readFrom(spans[0]); clear(); } },
       { icon: 'i-copy', label: 'Copy', run: () => { copy(quote); clear(); } },
       { icon: 'i-quote', label: 'Copy with page', hint: where, run: () => { copy(`“${quote}” (${actions.title()}, ${where})`); clear(); } },
       { icon: 'i-find', label: 'Find in document', run: () => { actions.find(quote.slice(0, 120)); clear(); } },
@@ -230,6 +232,8 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
         { icon: 'i-strike', on: coveredAll('strike', [span]), title: coveredAll('strike', [span]) ? 'Remove strike-through' : 'Strike through', run: () => apply('strike', [span], quoteOf) },
         { icon: 'i-note', on: !!m.note, title: m.note ? 'Edit note' : 'Note', run: () => noteFor([span], rect, m) },
       ] },
+      { icon: 'i-speak', label: 'Speak', run: () => actions.speak([span]) },
+      { icon: 'i-listen', label: 'Read from here', run: () => actions.readFrom(span) },
       { icon: 'i-copy', label: 'Copy', run: () => copy(quote) },
       { icon: 'i-quote', label: 'Copy with page', hint: text.label(m.b), run: () => copy(`“${quote}” (${actions.title()}, ${text.label(m.b)})`) },
       { icon: 'i-erase', label: 'Remove', run: () => remove(m.id) },
@@ -303,7 +307,7 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
         openFor(spans, rects[rects.length - 1] || sel.getRangeAt(0).getBoundingClientRect());
         return;
       }
-      if (moved || event.target.closest('a, button')) return;
+      if (moved || event.target.closest('a, button, .para-listen, .page-listen')) return;
       const m = markAt(event.clientX, event.clientY);
       if (m) openForMark(m, new DOMRect(event.clientX, event.clientY, 1, 1));
     }, 10);

@@ -12,6 +12,7 @@ const scheduler = require('./scheduler');
 const night = require('./night');
 const appearanceControl = require('./appearance');
 const reader = require('./reader');
+const voice = require('./voice');
 const sun = require('./sun');
 const loginItem = require('./loginitem');
 
@@ -778,6 +779,10 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     if (pending) applyCliArgs(pending);
     startCliPipe();
     pendingPdfs.splice(0).forEach(reader.openAny);
+
+    // The reading voice starts in the background, so Listen speaks at once. A
+    // short wait first: at sign-in, the desktop comes before the voice.
+    setTimeout(() => voice.warm(true), 15000);
 
     try {
       globalShortcut.register(store.get().hotkey, () => setMode(nextMode(store.get().mode), undefined, { animate: true }));

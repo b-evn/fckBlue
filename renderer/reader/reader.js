@@ -11,6 +11,7 @@ import { tidyTitle } from './titles.js';
 import { pdfText, bookText } from './doctext.js';
 import { createMenu } from './popover.js';
 import { createMarks } from './marks.js';
+import { createListening } from './listen.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 const { EventBus, PDFViewer, PDFLinkService, PDFFindController, LinkTarget } = await import('/node_modules/pdfjs-dist/web/pdf_viewer.mjs');
@@ -28,6 +29,8 @@ const el = {
   findCount: $('find-count'), findPrev: $('find-prev'), findNext: $('find-next'), findClose: $('find-close'),
   notice: $('notice'), pip: $('pip'), say: $('say'), opening: $('opening'), progress: $('progress'),
   contentsToggle: $('contents-toggle'), contents: $('contents'), contentsList: $('contents-list'), contentsClose: $('contents-close'),
+  listen: $('listen'), player: $('player'), playerStatus: $('player-status'), playPause: $('player-play'), back: $('player-back'),
+  forward: $('player-forward'), speed: $('player-speed'), screenOff: $('player-screen-off'), follow: $('player-follow'), stop: $('player-stop'),
 };
 document.documentElement.dataset.platform = MAC ? 'mac' : 'win';
 
@@ -70,6 +73,7 @@ window.__fckLook = (next) => {
 el.zoomIn.title = `Larger (${MOD}+)`;
 el.zoomOut.title = `Smaller (${MOD}−)`;
 el.findToggle.title = `Find (${MOD}F)`;
+el.listen.title = `Listen (${MOD}${MAC ? '⇧' : 'Shift+'}Space)`;
 
 for (const b of el.inks.children) {
   b.addEventListener('click', () => {
@@ -142,15 +146,18 @@ linkService.setViewer(viewer);
 
 let doc = null;
 
-// --- marks ------------------------------------------------------------------------
+// --- marks and listening ------------------------------------------------------------
 
 const menu = createMenu();
+const listening = createListening({ api, speech: window.speech, container: el.container, el, notice: (t, ms) => showNotice(t, ms), isNight });
 const marks = createMarks({
   api,
   container: el.container,
   menu,
   notice: (t) => showNotice(t, 1600),
   actions: {
+    speak: (spans) => listening.speak(spans),
+    readFrom: (span) => listening.readFrom(span),
     find: (query) => {
       openFind();
       el.findInput.value = query;
@@ -160,14 +167,20 @@ const marks = createMarks({
   },
 });
 
-// A page's text drawn (again): its marks.
+// A page's text drawn (again): its marks, the sentence being read, and its play button.
 eventBus.on('textlayerrendered', ({ pageNumber }) => {
   marks.draw(pageNumber);
+  listening.redrawn(pageNumber);
+});
+eventBus.on('pagerendered', ({ pageNumber }) => {
+  const view = viewer.getPageView(pageNumber - 1);
+  if (view) listening.decoratePage(pageNumber, view.div);
 });
 // Find splits a page's text into its matches, which takes marks' ranges with it.
 eventBus.on('updatetextlayermatches', ({ pageIndex }) => {
   if (pageIndex >= 0) {
     marks.draw(pageIndex + 1);
+    listening.redrawn(pageIndex + 1);
   } else marks.drawAll();
 });
 
@@ -280,6 +293,7 @@ async function openEpub(incoming) {
   setContents(book.contents);
   const text = bookText({ book, container: el.container });
   marks.load(memo.marks, text);
+  listening.attach(text, { speed: memo.speed });
   el.opening.classList.add('done');
   greet();
   window.__readerReady = true;
@@ -344,6 +358,7 @@ api.onDocument(async (incoming) => {
   pdfContents(doc).then(setContents);
   const text = pdfText({ doc, viewer, container: el.container });
   marks.load(memo.marks, text);
+  listening.attach(text, { speed: memo.speed });
   window.__readerReady = true;
 });
 

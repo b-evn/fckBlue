@@ -12,7 +12,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { pathToFileURL } = require('url');
-const { app, BrowserWindow, Menu, protocol, net, ipcMain, dialog, shell, screen } = require('electron');
+const { app, BrowserWindow, Menu, protocol, net, ipcMain, dialog, shell, screen, powerSaveBlocker } = require('electron');
+const voice = require('./voice');
 
 const SCHEME = 'fckblue';
 const ROOT = path.join(__dirname, '..');
@@ -76,7 +77,8 @@ function serveScheme() {
 
 let stateFile = null;
 const INKS = ['ember', 'red', 'amber', 'sepia'];
-let memory = { files: [], ink: 'ember' };
+const SPEEDS = [0.85, 1, 1.15, 1.3, 1.5];
+let memory = { files: [], ink: 'ember', speed: 1 };
 
 function loadMemory() {
   stateFile = path.join(app.getPath('userData'), 'reader.json');
@@ -85,9 +87,10 @@ function loadMemory() {
     memory = {
       files: Array.isArray(raw.files) ? raw.files.filter((f) => f && typeof f.key === 'string').slice(0, MAX_REMEMBERED) : [],
       ink: INKS.includes(raw.ink) ? raw.ink : 'ember',
+      speed: SPEEDS.includes(raw.speed) ? raw.speed : 1,
     };
   } catch {
-    memory = { files: [], ink: 'ember' };
+    memory = { files: [], ink: 'ember', speed: 1 };
   }
 }
 
@@ -405,7 +408,10 @@ async function open(file, { fetched = false, source = null, hidden = false } = {
     win.on(name, () => win.webContents.send('reader:maximized', win.isMaximized()));
   }
   win.on('closed', () => {
+    const closing = windows.get(id);
+    if (closing && closing.speech) closing.speech.stop();
     windows.delete(id);
+    awake(anySpeaking());
     if (book) books.delete(book);
     if (MAC && app.dock && ![...windows.values()].some((e) => !e.win.isDestroyed() && e.win.isVisible())) app.dock.hide();
   });
@@ -505,6 +511,17 @@ const MARK_KINDS = ['coral', 'amber', 'wine', 'underline', 'strike', 'note'];
 const validMark = (m) => m && typeof m.id === 'string' && m.id.length <= 40 && Number.isInteger(m.b) && m.b >= 0
   && Number.isInteger(m.s) && Number.isInteger(m.e) && m.s >= 0 && m.e > m.s && m.e - m.s <= 20000 && MARK_KINDS.includes(m.kind);
 
+// While anything is read aloud the PC stays awake; the screen may still sleep.
+let blocker = null;
+function awake(on) {
+  if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!on && blocker !== null) {
+    powerSaveBlocker.stop(blocker);
+    blocker = null;
+  }
+}
+const anySpeaking = () => [...windows.values()].some((e) => e.speech);
+
 function entryFor(event) {
   return windows.get(event.sender.id);
 }
@@ -519,9 +536,9 @@ function registerIpc() {
   // what was remembered about it.
   ipcMain.handle('reader:identify', (event, info) => {
     const entry = entryFor(event);
-    if (!entry || !info || (typeof info.id !== 'string' && typeof info.id !== 'number')) return { place: null, images: {}, marks: [] };
+    if (!entry || !info || (typeof info.id !== 'string' && typeof info.id !== 'number')) return { place: null, images: {}, marks: [], speed: memory.speed };
     const known = identify(entry, info);
-    return { place: known.place || null, images: known.images || {}, marks: Array.isArray(known.marks) ? known.marks : [] };
+    return { place: known.place || null, images: known.images || {}, marks: Array.isArray(known.marks) ? known.marks : [], speed: memory.speed };
   });
 
   // Where you are, and how far through as a fraction, for Pip and the recent list.
@@ -559,6 +576,40 @@ function registerIpc() {
     remember(entry.key, { marks: clean });
   });
 
+  // --- reading aloud ---------------------------------------------------------------
+  ipcMain.on('speech:start', (event, { id, text, speed } = {}) => {
+    const entry = entryFor(event);
+    if (!entry || typeof text !== 'string' || !Number.isInteger(id)) return;
+    if (entry.speech) entry.speech.stop();
+    const sender = event.sender;
+    const session = new voice.Session(id, (channel, payload) => { if (!sender.isDestroyed()) sender.send(channel, payload); });
+    entry.speech = session;
+    awake(true);
+    session.begin({ text: text.slice(0, 20000), speed: SPEEDS.includes(speed) ? speed : 1 }).finally(() => {
+      if (entry.speech === session) entry.speech = null;
+      awake(anySpeaking());
+    });
+  });
+  ipcMain.on('speech:more', (event, { id, text, end } = {}) => {
+    const entry = entryFor(event);
+    if (!entry || !entry.speech || entry.speech.id !== id) return;
+    entry.speech.more(end ? { end: true } : { text: String(text || '').slice(0, 20000) });
+  });
+  ipcMain.on('speech:stop', (event, { id } = {}) => {
+    const entry = entryFor(event);
+    if (!entry || !entry.speech || (id !== undefined && entry.speech.id !== id)) return;
+    entry.speech.stop();
+    entry.speech = null;
+    awake(anySpeaking());
+  });
+  ipcMain.on('speech:speed', (_event, speed) => {
+    if (!SPEEDS.includes(speed) || speed === memory.speed) return;
+    memory.speed = speed;
+    saveMemory();
+  });
+  ipcMain.handle('speech:available', () => voice.installed());
+  ipcMain.on('speech:warm', (_event, start) => voice.warm(start === true));
+  ipcMain.handle('reader:screen-off', () => voice.screenOff());
   ipcMain.on('reader:search', (_event, text) => {
     if (typeof text === 'string' && text.trim()) shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(text.trim().slice(0, 300))}`);
   });
@@ -600,6 +651,7 @@ function registerIpc() {
 
 function init(hooks) {
   getNight = hooks.getNight;
+  voice.init({ logPath: path.join(app.getPath('userData'), 'omnivoice.log') });
   if (hooks.onRecents) onRecents = hooks.onRecents;
   serveScheme();
   loadMemory();

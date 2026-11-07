@@ -1,4 +1,4 @@
-/* Marks, and the menu beside a selection. */
+/* Marks, the menu beside a selection, and listening. */
 
 /* marks ------------------------------------------------------------------------------
    Three highlights that stay apart under Red only at full strength, where the
@@ -6,7 +6,6 @@
    strike-through and notes (a dotted line) are shapes of their own too. */
 
 .mark-layer { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
-.book .chapter { position: relative; }
 .book .chapter > .mark-layer { z-index: 0; }
 .mk { position: absolute; border-radius: 2px; }
 .mk::after { content: ""; position: absolute; left: 0; right: 0; }
@@ -30,6 +29,10 @@ body.night .mk-amber::after { border-color: rgb(255, 196, 110); }
 body.night .mk-wine::after { background: rgb(255, 128, 176); }
 body.night .mk-underline::after, body.night .mk-strike::after { background: rgb(255, 214, 196); }
 body.night .mk-note::after, body.night .mk-noted::before { border-bottom-color: rgb(255, 170, 140); }
+
+/* The sentence being read, in the ink. */
+::highlight(fck-speaking) { background-color: rgba(222, 90, 60, 0.18); }
+body.night ::highlight(fck-speaking) { background-color: rgba(236, 116, 88, 0.26); }
 
 /* the menu beside a selection --------------------------------------------------------- */
 
@@ -76,3 +79,72 @@ body.night .mk-note::after, body.night .mk-noted::before { border-bottom-color: 
 .menu-plain:hover { color: var(--text); }
 .menu-primary { border: 0; background: var(--text); color: var(--window); font-weight: 600; }
 
+/* listening --------------------------------------------------------------------------- */
+
+#listen[aria-pressed="true"] { color: var(--ink); }
+body:not(.night) #listen[aria-pressed="true"] { color: var(--text); }
+
+/* Play buttons: quiet marks in the margin, not buttons on the page. One beside
+   the paragraph the pointer rests on; one in a page's top margin (a chapter's
+   opening, in a book) while the pointer is there. */
+.para-listen, .page-listen {
+  position: absolute; z-index: 3;
+  display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 999px;
+  background: transparent; color: var(--ink);
+  opacity: 0.6;
+  cursor: pointer;
+  transition: opacity 180ms ease, background 140ms ease;
+}
+.para-listen[hidden] { display: none; }
+.para-listen .icon, .page-listen .icon { width: 12px; height: 12px; }
+.para-listen:hover, .page-listen:hover, .page-listen:focus-visible { opacity: 1; background: var(--raised); }
+body:not(.night) .para-listen, body:not(.night) .page-listen { color: var(--muted); }
+body:not(.night) .para-listen:hover, body:not(.night) .page-listen:hover { color: var(--text); }
+.pdfViewer .page > .page-listen { top: 12px; left: -30px; }
+.book .chapter { position: relative; }
+.book .chapter > .page-listen { top: 0; left: calc(-1 * clamp(24px, 6vw, 76px) + 8px); }
+.page > .page-listen:not(:focus-visible), .chapter > .page-listen:not(:focus-visible) { opacity: 0; pointer-events: none; }
+.page.show-start > .page-listen, .chapter.show-start > .page-listen { opacity: 0.6; pointer-events: auto; }
+.page.show-start > .page-listen:hover, .chapter.show-start > .page-listen:hover { opacity: 1; }
+
+/* The player: a small pill at the foot of the window while the voice reads,
+   fading back while you read and the pointer is elsewhere. */
+.player {
+  position: fixed; left: 50%; bottom: 16px; z-index: 12;
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 0;
+  height: 38px; padding: 3px 4px;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: rgba(30, 27, 24, 0.94);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  transition: opacity 400ms ease;
+}
+.player.resting { opacity: 0.28; }
+.player[hidden] { display: none; }
+.player .icon-button { width: 28px; height: 28px; border-radius: 999px; color: var(--faint); }
+.player .icon-button:hover { color: var(--text); }
+.player .icon-button .icon { width: 14px; height: 14px; }
+.player-play {
+  display: grid; place-items: center; width: 30px; height: 30px; margin: 0 1px;
+  border: 0; border-radius: 999px; background: var(--ink); color: var(--window); cursor: pointer;
+}
+body:not(.night) .player-play { background: var(--text); }
+.player-play .icon { width: 13px; height: 13px; }
+.player-status {
+  min-width: 64px; max-width: 240px; padding: 0 8px;
+  color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.player[data-state="warming"] .player-status, .player[data-state="loading"] .player-status { color: var(--muted); }
+.player[data-state="warming"] .player-play, .player[data-state="loading"] .player-play { animation: page-eyes 1.6s ease-in-out infinite; }
+.player-speed, .player-follow {
+  height: 24px; padding: 0 8px; margin: 0 1px;
+  border: 0; border-radius: 999px;
+  background: transparent; color: var(--faint); font: 600 11px/1 var(--font-ui); font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.player-follow { display: flex; align-items: center; gap: 5px; color: var(--ink); }
+.player-follow[hidden] { display: none; }
+.player-follow .icon { width: 12px; height: 12px; }
+.player-speed:hover, .player-follow:hover { color: var(--text); background: var(--raised); }
+/* The notice sits above the player while it shows. */
+body.listening .notice { bottom: 66px; }
