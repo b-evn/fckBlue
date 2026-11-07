@@ -286,7 +286,8 @@ app.whenReady().then(async () => {
     check(reader.shelf().length === before, 'forget: and all of it comes back on undo');
   }
 
-  fs.rmSync(sandbox, { recursive: true, force: true });
+  // Windows keeps the profile locked until Electron exits; a leftover temp folder is fine.
+  try { fs.rmSync(sandbox, { recursive: true, force: true }); } catch {}
   console.log(failed ? 'night reader: FAILED' : 'night reader: all checks passed');
   app.exit(failed ? 1 : 0);
 });
