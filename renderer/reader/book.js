@@ -355,6 +355,10 @@ export async function openBook({ token, container, overrideFor }) {
     id: identifier,
     chapters: units.length,
     contents: toc,
+    // The chapters as laid out, for reading aloud and marks.
+    sections,
+    article,
+    scrollTo,
     current,
     currentEntry,
     goTo,

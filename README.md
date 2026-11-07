@@ -97,7 +97,7 @@ npm run dist       # NSIS installer in dist/
 npm run dist:mac   # .dmg and .zip for Apple silicon in dist/
 npm run icons      # redraw app + tray icons from Pip's SVG
 npm run readme-art # redraw the pictures in this README
-npm test           # the schedule, Night, image and reader checks
+npm test           # the schedule, Night, image, reader and speech-text checks
 ```
 
 <p align="center">
