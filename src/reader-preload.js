@@ -19,4 +19,7 @@ contextBridge.exposeInMainWorld('reader', {
   // A PDF dropped on the reader opens in a window of its own.
   openDropped: (file) => ipcRenderer.send('reader:open-path', webUtils.getPathForFile(file)),
   openLink: (url) => ipcRenderer.send('reader:open-path', url),
+  setMarks: (marks) => ipcRenderer.send('reader:marks', marks),
+  search: (text) => ipcRenderer.send('reader:search', text),
 });
+

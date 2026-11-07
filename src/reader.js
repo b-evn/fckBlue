@@ -500,6 +500,11 @@ async function openIn(entry) {
 
 // --- ipc -------------------------------------------------------------------------
 
+const MAX_MARKS = 2000;
+const MARK_KINDS = ['coral', 'amber', 'wine', 'underline', 'strike', 'note'];
+const validMark = (m) => m && typeof m.id === 'string' && m.id.length <= 40 && Number.isInteger(m.b) && m.b >= 0
+  && Number.isInteger(m.s) && Number.isInteger(m.e) && m.s >= 0 && m.e > m.s && m.e - m.s <= 20000 && MARK_KINDS.includes(m.kind);
+
 function entryFor(event) {
   return windows.get(event.sender.id);
 }
@@ -514,9 +519,9 @@ function registerIpc() {
   // what was remembered about it.
   ipcMain.handle('reader:identify', (event, info) => {
     const entry = entryFor(event);
-    if (!entry || !info || (typeof info.id !== 'string' && typeof info.id !== 'number')) return { place: null, images: {} };
+    if (!entry || !info || (typeof info.id !== 'string' && typeof info.id !== 'number')) return { place: null, images: {}, marks: [] };
     const known = identify(entry, info);
-    return { place: known.place || null, images: known.images || {} };
+    return { place: known.place || null, images: known.images || {}, marks: Array.isArray(known.marks) ? known.marks : [] };
   });
 
   // Where you are, and how far through as a fraction, for Pip and the recent list.
@@ -541,6 +546,21 @@ function registerIpc() {
     if (kind === 'photo' || kind === 'doc') images[id] = kind;
     else delete images[id];
     remember(entry.key, { images });
+  });
+
+  // Marks you made: highlights in three colours, underlines, strike-throughs and
+  // notes, each anchored to a page (or chapter) and characters in its text.
+  ipcMain.on('reader:marks', (event, marks) => {
+    const entry = entryFor(event);
+    if (!entry || !entry.key || !Array.isArray(marks)) return;
+    const clean = marks.slice(0, MAX_MARKS).filter(validMark).map((m) => ({
+      id: m.id, b: m.b, s: m.s, e: m.e, kind: m.kind, text: clip(m.text, 400), ...(m.note ? { note: clip(m.note, 2000) } : {}), at: Number(m.at) || Date.now(),
+    }));
+    remember(entry.key, { marks: clean });
+  });
+
+  ipcMain.on('reader:search', (_event, text) => {
+    if (typeof text === 'string' && text.trim()) shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(text.trim().slice(0, 300))}`);
   });
 
   // The ink is one choice for every reader, kept across files and launches.

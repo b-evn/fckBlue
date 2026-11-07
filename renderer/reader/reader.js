@@ -8,6 +8,9 @@ import * as pdfjsLib from '/node_modules/pdfjs-dist/build/pdf.mjs';
 import { createDarkener, darkenFilter, tameFilter, LOOKS, DEFAULT_LOOK } from './dark.js';
 import { openBook } from './book.js';
 import { tidyTitle } from './titles.js';
+import { pdfText, bookText } from './doctext.js';
+import { createMenu } from './popover.js';
+import { createMarks } from './marks.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 const { EventBus, PDFViewer, PDFLinkService, PDFFindController, LinkTarget } = await import('/node_modules/pdfjs-dist/web/pdf_viewer.mjs');
@@ -139,6 +142,35 @@ linkService.setViewer(viewer);
 
 let doc = null;
 
+// --- marks ------------------------------------------------------------------------
+
+const menu = createMenu();
+const marks = createMarks({
+  api,
+  container: el.container,
+  menu,
+  notice: (t) => showNotice(t, 1600),
+  actions: {
+    find: (query) => {
+      openFind();
+      el.findInput.value = query;
+      find('');
+    },
+    title: () => el.title.textContent,
+  },
+});
+
+// A page's text drawn (again): its marks.
+eventBus.on('textlayerrendered', ({ pageNumber }) => {
+  marks.draw(pageNumber);
+});
+// Find splits a page's text into its matches, which takes marks' ranges with it.
+eventBus.on('updatetextlayermatches', ({ pageIndex }) => {
+  if (pageIndex >= 0) {
+    marks.draw(pageIndex + 1);
+  } else marks.drawAll();
+});
+
 // Fit: the page as wide as reads comfortably, never wall to wall, with the desk
 // showing either side. It follows the window until you zoom by hand.
 const READING_WIDTH = 920;
@@ -246,6 +278,8 @@ async function openEpub(incoming) {
   el.zoomValue.textContent = `${Math.round(book.size() * 100)}%`;
   el.zoomValue.title = 'Back to the usual type size';
   setContents(book.contents);
+  const text = bookText({ book, container: el.container });
+  marks.load(memo.marks, text);
   el.opening.classList.add('done');
   greet();
   window.__readerReady = true;
@@ -308,6 +342,8 @@ api.onDocument(async (incoming) => {
   viewer.setDocument(doc);
   linkService.setDocument(doc);
   pdfContents(doc).then(setContents);
+  const text = pdfText({ doc, viewer, container: el.container });
+  marks.load(memo.marks, text);
   window.__readerReady = true;
 });
 
