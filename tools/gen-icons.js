@@ -24,15 +24,18 @@ const html = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
 const defs = html.match(/<svg class="defs"[\s\S]*?<\/svg>/)[0];
 
 // The icon Pip: awake, with only red left inside - the brand at a glance.
-const ICON_PIP = `<symbol id="icon-pip" viewBox="66 90 268 268" overflow="visible">
+// The crop is the caller's: the app icon has to hold the whole red glow under
+// him, while the Mac tile has room around him already.
+const iconPip = (viewBox) => `<symbol id="icon-pip" viewBox="${viewBox}" overflow="visible">
   <use href="#pip-l-pool-red"/><use href="#pip-l-shadow"/><use href="#pip-l-body"/>
   <use href="#pip-l-caustic-red"/><use href="#pip-l-depth"/><use href="#pip-l-face-day"/>
   <use href="#pip-l-front"/></symbol>`;
 
-// Just Pip on a transparent background, cropped to his body so he fills the square.
+// Just Pip on a transparent background, cropped wide enough that the glow under
+// him fades out before the edge instead of being cut off.
 function appIcon() {
   return `<svg viewBox="0 0 256 256" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-    <defs>${ICON_PIP}</defs>
+    <defs>${iconPip('50 98 300 300')}</defs>
     <use href="#icon-pip" x="0" y="0" width="256" height="256"/>
   </svg>`;
 }
@@ -58,7 +61,7 @@ function macTrayGlyph(mood) {
 // own colours: 824 of 1024, inset 100, as Apple's template has it.
 function macIcon() {
   return `<svg viewBox="0 0 1024 1024" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-    <defs>${ICON_PIP}
+    <defs>${iconPip('66 90 268 268')}
       <linearGradient id="mac-tile" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#2A2521"/><stop offset="1" stop-color="#161412"/>
       </linearGradient></defs>
