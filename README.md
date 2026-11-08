@@ -98,6 +98,7 @@ npm run dist:mac   # .dmg and .zip for Apple silicon in dist/
 npm run icons      # redraw app + tray icons from Pip's SVG
 npm run readme-art # redraw the pictures in this README
 npm test           # the schedule, Night, image, reader and speech-text checks
+npm run test:listen -- book.pdf  # reading aloud and marks, against OmniVoice
 ```
 
 <p align="center">
