@@ -261,6 +261,8 @@ async function syncBacklight(getConfig, adopt) {
   for (const display of state.displays) {
     const handle = displays.handleFor(display.key);
     const level = handle ? await backlight.read(handle) : null;
+    // Whether it took the last level, for Pip to show; gamma carries one that never could.
+    display.answered = !!level || display.backlight === false;
     if (!level) {
       // A monitor that has answered before is asleep or busy, not incapable.
       if (display.backlight !== true) display.backlight = false;

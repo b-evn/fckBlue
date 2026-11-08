@@ -16,6 +16,9 @@
 const STEP = 0.05;
 const KEYS = { up: 'Control+Alt+PageUp', down: 'Control+Alt+PageDown' };
 const WRITE_DELAY_MS = 350;
+// A held key repeats far faster than anyone reads a number; this many ms per step
+// crosses the whole range in under two seconds.
+const REPEAT_MS = 100;
 const EPS = 1e-6;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -128,9 +131,16 @@ function create({
   return {
     register() {
       const ok = [];
+      let lastPress = 0;
+      const press = (dir) => {
+        const now = Date.now();
+        if (now - lastPress < REPEAT_MS) return;
+        lastPress = now;
+        step(dir);
+      };
       for (const [name, accelerator] of Object.entries(KEYS)) {
         try {
-          if (globalShortcut.register(accelerator, () => step(name === 'up' ? 1 : -1))) ok.push(name);
+          if (globalShortcut.register(accelerator, () => press(name === 'up' ? 1 : -1))) ok.push(name);
         } catch {
           /* another app owns the combo; the window and the CLI still work */
         }

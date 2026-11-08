@@ -16,6 +16,7 @@ const voice = require('./voice');
 const sun = require('./sun');
 const loginItem = require('./loginitem');
 const brightKeys = require('./brightkeys');
+const osd = require('./osd');
 
 // The reader's own scheme has to be declared before the app is ready.
 reader.registerScheme();
@@ -449,7 +450,12 @@ const keys = brightKeys.create({
     applyCurrent();
     pushState();
   },
-  sync: () => syncBacklight(),
+  // Which monitors took the level, left to right, once they have.
+  sync: async () => {
+    await syncBacklight();
+    return filter.state.displays.map((d) => d.answered !== false);
+  },
+  osd: osd.create({ look: () => ({ mood: MOODS[store.get().mode] || 'day', theme: store.get().theme }) }),
 });
 
 // --- window ---------------------------------------------------------------
