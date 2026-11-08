@@ -14,6 +14,9 @@
 // The server need not be running: fckBlue starts it from the OmniVoice folder,
 // hidden, shortly after it opens (and a Listen before then waits for it). Like call.ai, it is left running after
 // fckBlue quits, so the next session (or a call) finds it warm.
+//
+// Without OmniVoice, the system's own voice reads instead (Windows' speech
+// engine, or say on a Mac), a sentence at a time, sent back the same way.
 
 const fs = require('fs');
 const os = require('os');
@@ -187,6 +190,7 @@ class Session {
     try {
       url = await ensure(() => this.send('speech:status', { id: this.id, status: 'warming' }));
     } catch (err) {
+      if (err.code === 'unavailable' && systemVoice()) return this.system(text, speed);
       this.send('speech:error', { id: this.id, message: err.message, code: err.code || 'failed' });
       return;
     }
@@ -241,9 +245,47 @@ class Session {
     }
   }
 
+  // The system's voice: each sentence made in turn, as the reader sends them.
+  async system(text, speed) {
+    this.local = { queue: [], ended: false, wake: null };
+    this.add(text);
+    this.open = true;
+    this.send('speech:status', { id: this.id, status: 'speaking', rate: SYSTEM_RATE, engine: 'system' });
+    for (const more of this.pending.splice(0)) this.more(more);
+    try {
+      while (!this.abort.signal.aborted) {
+        const sentence = this.local.queue.shift();
+        if (sentence === undefined) {
+          if (this.local.ended) break;
+          await new Promise((resolve) => { this.local.wake = resolve; });
+          this.local.wake = null;
+          continue;
+        }
+        const pcm = await systemSay(sentence, speed);
+        if (this.abort.signal.aborted) break;
+        if (pcm && pcm.length) this.send('speech:piece', { id: this.id, said: sentence, pcm: new Uint8Array(pcm), rate: SYSTEM_RATE });
+      }
+      if (!this.abort.signal.aborted) this.send('speech:done', { id: this.id });
+    } catch (err) {
+      if (!this.abort.signal.aborted) this.send('speech:error', { id: this.id, message: `The system voice failed: ${err.message}`, code: 'failed' });
+    } finally {
+      this.open = false;
+    }
+  }
+
+  add(text) {
+    for (const part of String(text).split(/(?<=[.!?…]["')\]]*)\s+(?=\S)/)) if (part.trim()) this.local.queue.push(part.trim());
+  }
+
   // More text, or the end: { text } or { end: true }.
   async more(body) {
     if (this.abort.signal.aborted) return;
+    if (this.local) {
+      if (body.end) this.local.ended = true;
+      else this.add(body.text || '');
+      if (this.local.wake) this.local.wake();
+      return;
+    }
     if (!this.open) {
       this.pending.push(body);
       return;
@@ -262,7 +304,92 @@ class Session {
 
   stop() {
     this.abort.abort();
+    if (this.local && this.local.wake) this.local.wake();
   }
+}
+
+// --- the system's own voice ---------------------------------------------------------
+
+const SYSTEM_RATE = 22050;
+
+const systemVoice = () => process.platform === 'win32' || process.platform === 'darwin';
+
+// Windows: one PowerShell kept running with the speech engine loaded, a line of
+// JSON in, the sentence's 16-bit PCM out as a line of base64.
+const SAPI = [
+  "$ErrorActionPreference = 'Stop'",
+  'Add-Type -AssemblyName System.Speech',
+  '$s = New-Object System.Speech.Synthesis.SpeechSynthesizer',
+  "$v = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -like 'en*' } | Select-Object -First 1",
+  'if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }',
+  `$fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(${SYSTEM_RATE}, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)`,
+  '$in = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)',
+  'while ($null -ne ($line = $in.ReadLine())) {',
+  '  $job = $line | ConvertFrom-Json',
+  '  $m = New-Object System.IO.MemoryStream',
+  '  $s.SetOutputToAudioStream($m, $fmt)',
+  '  $s.Rate = [int]$job.rate',
+  '  $s.Speak([string]$job.text)',
+  '  $s.SetOutputToNull()',
+  '  [Console]::Out.WriteLine([Convert]::ToBase64String($m.ToArray()))',
+  '  [Console]::Out.Flush()',
+  '}',
+].join('\r\n');
+
+let sapi = null;
+function sapiProcess() {
+  if (sapi && sapi.child.exitCode === null && !sapi.child.killed) return sapi;
+  const script = path.join(os.tmpdir(), 'fckblue-speak.ps1');
+  fs.writeFileSync(script, SAPI);
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  const state = { child, waiting: [], buffer: '' };
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    state.buffer += chunk;
+    let at;
+    while ((at = state.buffer.indexOf('\n')) >= 0) {
+      const line = state.buffer.slice(0, at).trim();
+      state.buffer = state.buffer.slice(at + 1);
+      const next = state.waiting.shift();
+      if (next) next.resolve(Buffer.from(line, 'base64'));
+    }
+  });
+  child.on('exit', () => {
+    for (const w of state.waiting.splice(0)) w.reject(new Error('the speech engine stopped'));
+    if (sapi === state) sapi = null;
+  });
+  child.on('error', () => {});
+  sapi = state;
+  return state;
+}
+
+function systemSay(text, speed = 1) {
+  if (process.platform === 'darwin') return macSay(text, speed);
+  const engine = sapiProcess();
+  // SAPI's rate runs from -10 to 10; each step is roughly 8% faster.
+  const rate = Math.max(-10, Math.min(10, Math.round((speed - 1) * 8)));
+  return new Promise((resolve, reject) => {
+    engine.waiting.push({ resolve, reject });
+    engine.child.stdin.write(`${JSON.stringify({ text, rate })}\n`);
+  });
+}
+
+function macSay(text, speed) {
+  return new Promise((resolve, reject) => {
+    const file = path.join(os.tmpdir(), `fckblue-say-${process.pid}-${Date.now()}.wav`);
+    const p = spawn('say', ['-o', file, `--data-format=LEI16@${SYSTEM_RATE}`, '-r', String(Math.round(185 * speed)), text], { stdio: 'ignore' });
+    p.on('error', reject);
+    p.on('exit', () => {
+      try {
+        const wav = fs.readFileSync(file);
+        fs.rmSync(file, { force: true });
+        const data = wav.indexOf('data');
+        resolve(data >= 0 ? wav.subarray(data + 8) : Buffer.alloc(0));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  });
 }
 
 // --- the screen off, the sound on ------------------------------------------------
@@ -315,4 +442,4 @@ async function warm(start = false) {
   }
 }
 
-module.exports = { init, installed, ensure, warm, Session, Pieces, screenOff };
+module.exports = { init, installed, ensure, warm, Session, Pieces, screenOff, systemSay };

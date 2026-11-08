@@ -8,6 +8,9 @@
 // server always has whole sentences to make and never more than it needs. A
 // pause, a skip or a new speed ends that reply and opens a new one at the
 // sentence you are on: the server stops making the rest the moment it is let go.
+//
+// Without OmniVoice, main reads with the system's own voice instead and sends
+// its sentences back the same way, so nothing here changes.
 
 const LOOKAHEAD_WORDS = 140; // words sent and not yet heard back as audio
 const BATCH_WORDS = 60;
@@ -21,6 +24,7 @@ const bare = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 export function createSpeaker({ speech, onSentence = () => {}, onState = () => {}, onError = () => {} }) {
   let speed = 1;
+  let toldSystem = false;
   let state = 'idle';
   let source = null; // the async iterator of sentences
   let list = []; // the sentences taken from it so far
@@ -220,9 +224,13 @@ export function createSpeaker({ speech, onSentence = () => {}, onState = () => {
   }
 
   speech.onPiece(onPiece);
-  speech.onStatus(({ id, status }) => {
+  speech.onStatus(({ id, status, engine }) => {
     if (id !== session) return;
     if (status === 'warming') setState('warming');
+    if (engine === 'system' && !toldSystem) {
+      toldSystem = true;
+      onError('OmniVoice is not set up here, so the system voice reads.');
+    }
   });
   speech.onDone(({ id }) => {
     if (id !== session) return;
