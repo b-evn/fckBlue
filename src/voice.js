@@ -30,12 +30,19 @@ const PATIENCE_MS = 45000;
 
 const folder = () => process.env.OMNIVOICE_DIR || path.join(os.homedir(), 'OmniVoice');
 
+// On Windows the windowless pythonw.exe comes first. A venv's python.exe is a
+// stub that starts the real python.exe, and that one opens its own console
+// window (with a taskbar button) whatever windowsHide says.
 function python(dir) {
-  for (const rel of ['.venv/Scripts/python.exe', '.venv/bin/python', 'venv/Scripts/python.exe', 'venv/bin/python']) {
+  const win = process.platform === 'win32';
+  const names = win
+    ? ['.venv/Scripts/pythonw.exe', '.venv/Scripts/python.exe', 'venv/Scripts/pythonw.exe', 'venv/Scripts/python.exe']
+    : ['.venv/bin/python', 'venv/bin/python'];
+  for (const rel of names) {
     const found = path.join(dir, rel);
     if (fs.existsSync(found)) return found;
   }
-  return process.platform === 'win32' ? 'python' : 'python3';
+  return win ? 'pythonw' : 'python3';
 }
 
 // Whether there is a voice to start at all: the folder and its server.
