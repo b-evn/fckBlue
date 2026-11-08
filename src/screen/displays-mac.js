@@ -9,6 +9,7 @@
 
 const koffi = require('koffi');
 const { screen } = require('electron');
+const { whiteCap } = require('./whitecap');
 
 const TABLE_SIZE = 256;
 
@@ -44,29 +45,30 @@ function list() {
   return displays;
 }
 
-// Each channel is out = clamp(in * scale + offset), then dimmed by brightness.
-function buildTable(curves, brightness) {
+// Each channel is out = clamp(in * scale + offset), its top bent by the white
+// cap, then dimmed by brightness.
+function buildTable(curves, brightness, cap = 0) {
   return curves.map(({ scale, offset }) => {
     const table = new Float32Array(TABLE_SIZE);
     for (let i = 0; i < TABLE_SIZE; i++) {
       const v = (i / (TABLE_SIZE - 1)) * scale + offset;
-      table[i] = Math.min(1, Math.max(0, v)) * brightness;
+      table[i] = whiteCap(Math.min(1, Math.max(0, v)), cap) * brightness;
     }
     return table;
   });
 }
 
-function apply(key, curves, brightness) {
+function apply(key, curves, brightness, cap = 0) {
   const { setTable } = load();
-  const [r, g, b] = buildTable(curves, brightness);
+  const [r, g, b] = buildTable(curves, brightness, cap);
   return setTable(Number(key), TABLE_SIZE, r, g, b) === 0;
 }
 
 // The system restores its own tables on display changes, wake and some colour
 // profile switches, so callers need to know when ours has been dropped.
-function matches(key, curves, brightness) {
+function matches(key, curves, brightness, cap = 0) {
   const { getTable } = load();
-  const wanted = buildTable(curves, brightness);
+  const wanted = buildTable(curves, brightness, cap);
   const current = [new Float32Array(TABLE_SIZE), new Float32Array(TABLE_SIZE), new Float32Array(TABLE_SIZE)];
   const count = new Uint32Array(1);
   if (getTable(Number(key), TABLE_SIZE, current[0], current[1], current[2], count) !== 0) return true; // cannot read it, so do not thrash on it

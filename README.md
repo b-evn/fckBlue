@@ -37,6 +37,7 @@ A white page is mostly lit pixels. The same text light on dark gives off a fract
 
 - **Night** is one dark band on the schedule, with two edges you drag (or set in Settings). Everything below follows it, and nothing happens by itself outside it. An edge sitting on a point moves with that point. Night can also **start with the sun**: sunset plus an offset, worked out on the device from the time zone you are in, so it moves with the seasons and follows you when you travel. The morning end stays your own time.
 - **Dark appearance at night** (Settings) switches the system to dark for the night and back after. Every app and site with a dark mode then uses its own, photos untouched. fckBlue only ever puts back what it changed: switch it by hand in between and your choice stands for the rest of that night. Quitting puts it back too. On a Mac it asks for permission once, when you turn it on, never at night; if the permission is missing, the tray says so quietly.
+- **Softer whites at night** (Settings) brings white down to a soft grey for the night, fading in and out with it. White pages and light dialogs stop glaring, black text stays black, and dark apps and the dark parts of a photo look exactly as they did. Very light shading, like table stripes on a white page, gets fainter.
 - **The Night Reader** opens PDFs and EPUB books in a window of its own. By day it shows pages as they are.
 
 <picture>

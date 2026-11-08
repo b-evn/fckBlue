@@ -82,9 +82,10 @@ function pushState() {
   return payload;
 }
 
-// The stored config plus what only exists at runtime: the schedule's dim.
+// The stored config plus what only exists at runtime: the schedule's dim and
+// the white cap's share.
 function frameConfig() {
-  return { ...store.get(), dim: timer.dim() };
+  return { ...store.get(), dim: timer.dim(), cap: whiteCap };
 }
 
 function applyCurrent({ animate = false } = {}) {
@@ -335,6 +336,17 @@ function nightState() {
 }
 let wasNight = null;
 
+// The white cap's share of the frame: 1 through Night while it is switched on,
+// otherwise 0. Moved here rather than read live, so Night beginning or ending is
+// one five-second fade, not a snap the watchdog gets to first.
+let whiteCap = 0;
+function followWhiteCap() {
+  const next = store.get().whiteCap && isNight() ? 1 : 0;
+  if (next === whiteCap) return false;
+  whiteCap = next;
+  return true;
+}
+
 // --- night by the sun ----------------------------------------------------------
 
 // Where the sun is reckoned from: the time zone you are in, so it follows you.
@@ -378,6 +390,7 @@ function followSun() {
 // The start or end of Night: the appearance follows and readers turn their pages.
 function nightTick() {
   followSun();
+  if (followWhiteCap() && booted) applyCurrent({ animate: true });
   if (nightLook) nightLook.tick().then(pushState);
   const now = nightState();
   const key = `${now.on}|${now.phase}`;
@@ -658,6 +671,12 @@ function registerIpc() {
     return pushState();
   });
 
+  ipcMain.handle('whitecap:set', (_e, on) => {
+    store.save({ whiteCap: on === true });
+    if (followWhiteCap()) applyCurrent({ animate: true });
+    return pushState();
+  });
+
   ipcMain.handle('appearance:allow', async () => {
     if (nightLook) await nightLook.allow();
     syncTray();
@@ -766,7 +785,9 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     createTray();
     applyLoginItem();
 
-    // The default colour set goes on before anything else gets a look in.
+    // The default colour set goes on before anything else gets a look in, the
+    // white cap included when it is already night.
+    followWhiteCap();
     applyCurrent();
     timer.start();
     syncBacklight();

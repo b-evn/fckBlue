@@ -28,6 +28,9 @@ const DEFAULTS = {
   // must put back; handled names the night already dealt with, so a pick you
   // make during a night stands until the next one.
   appearance: { enabled: false, owner: null, handled: null },
+  // Through Night, white comes down to a soft grey and dark content stays put
+  // (see screen/whitecap.js). Off until asked for.
+  whiteCap: false,
   startup: { runAtLogin: false, startHidden: true },
   hotkey: 'Control+Alt+B',
 };
@@ -157,6 +160,7 @@ function sanitize(raw) {
     brightness: sanitizeBrightness(src.brightness),
     schedule: sanitizeSchedule(src.schedule),
     appearance: sanitizeAppearance(src.appearance),
+    whiteCap: src.whiteCap === true,
     startup: {
       runAtLogin: startup.runAtLogin === true,
       startHidden: startup.startHidden !== false,

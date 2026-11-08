@@ -10,12 +10,15 @@
 
 const koffi = require('koffi');
 const { screen } = require('electron');
+const { whiteCap } = require('./whitecap');
 
 const RAMP_LENGTH = 768; // 3 channels x 256 entries
 const MONITORINFOF_PRIMARY = 1;
 const MONITOR_DEFAULTTONEAREST = 2;
 // Windows refuses a whole ramp if any channel falls further below identity than
 // this (0.498 passes, 0.495 fails), unless GdiIcmGammaRange is set system-wide.
+// It holds entry by entry: a curve kept at or above half of identity everywhere
+// passes even where it bends.
 const GAMMA_FLOOR = 0.5;
 
 let api = null;
@@ -116,29 +119,32 @@ function withDC(device, fn) {
   }
 }
 
-// gains scale each channel; brightness scales all three together.
-function buildRamp(gains, brightness) {
+// gains scale each channel, the white cap bends its top, then brightness scales
+// all three together. The floor is held entry by entry, so a cap on a monitor
+// dimmed through gamma gives way to the floor near white instead of being refused.
+function buildRamp(gains, brightness, cap = 0) {
   const ramp = new Uint16Array(RAMP_LENGTH);
   for (let c = 0; c < 3; c++) {
-    const scale = Math.max(GAMMA_FLOOR, gains[c] * brightness);
     for (let i = 0; i < 256; i++) {
-      ramp[c * 256 + i] = Math.min(65535, Math.max(0, Math.round(i * 257 * scale)));
+      const x = i / 255;
+      const out = Math.max(GAMMA_FLOOR * x, whiteCap(x * gains[c], cap) * brightness);
+      ramp[c * 256 + i] = Math.min(65535, Math.max(0, Math.round(out * 65535)));
     }
   }
   return ramp;
 }
 
-function apply(device, gains, brightness) {
+function apply(device, gains, brightness, cap = 0) {
   const { setRamp } = load();
-  const ramp = buildRamp(gains, brightness);
+  const ramp = buildRamp(gains, brightness, cap);
   return withDC(device, (hdc) => setRamp(hdc, ramp)) === true;
 }
 
 // DWM restores the default ramp on display changes, lock/unlock, resume and some
 // fullscreen transitions, so callers need to know when ours has been dropped.
-function matches(device, gains, brightness) {
+function matches(device, gains, brightness, cap = 0) {
   const { getRamp } = load();
-  const wanted = buildRamp(gains, brightness);
+  const wanted = buildRamp(gains, brightness, cap);
   const current = new Uint16Array(RAMP_LENGTH);
   const ok = withDC(device, (hdc) => getRamp(hdc, current));
   if (ok !== true) return true; // cannot read it, so do not thrash on it

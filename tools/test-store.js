@@ -42,5 +42,9 @@ store.flush();
 fs.renameSync = realRename;
 check('a failed save leaves the old file whole', JSON.parse(fs.readFileSync(file, 'utf8')).intensity === 0.25);
 
+check('white cap is off until asked for', store.sanitize({}).whiteCap === false);
+check('white cap is kept when on', store.sanitize({ whiteCap: true }).whiteCap === true);
+check('white cap takes only true', store.sanitize({ whiteCap: 'yes' }).whiteCap === false);
+
 fs.rmSync(dir, { recursive: true, force: true });
 if (failed) process.exit(1);

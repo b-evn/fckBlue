@@ -77,6 +77,8 @@ const el = {
   nightLook: $('night-look'),
   nightLookRow: $('night-look-row'),
   nightLookSub: $('night-look-sub'),
+  whiteCap: $('white-cap'),
+  whiteCapSub: $('white-cap-sub'),
   version: $('version'),
   status: $('status'),
   toast: $('toast'),
@@ -604,6 +606,12 @@ function renderNight() {
     el.nightOffset.value = nearest.value;
   }
 
+  const capOn = state.config.whiteCap;
+  el.whiteCap.checked = capOn;
+  if (!capOn) el.whiteCapSub.textContent = 'White pages stop glaring, dark content stays as it is';
+  else if (Curve.inNight(Curve.nightFromConfig(night), Curve.nowMinute())) el.whiteCapSub.textContent = `Softer until ${night.end}`;
+  else el.whiteCapSub.textContent = `Softer from ${night.start} to ${night.end}`;
+
   const { available, status } = state.appearance;
   el.nightLookRow.hidden = !available;
   el.nightLook.checked = state.config.appearance.enabled;
@@ -791,6 +799,7 @@ for (const [input, edge] of [[el.nightStart, 'start'], [el.nightEnd, 'end']]) {
 }
 
 el.nightLook.addEventListener('change', () => api.setNightAppearance(el.nightLook.checked));
+el.whiteCap.addEventListener('change', () => api.setWhiteCap(el.whiteCap.checked));
 
 el.nightSun.addEventListener('click', () => {
   api.setSchedule({ night: { sunset: state.config.schedule.night.sunset ? null : { offset: 30 } } });

@@ -20,8 +20,10 @@
 // Colour changes can fade: apply(config, { animate: true }) eases the frame from
 // whatever is on screen to the new target over TRANSITION_MS. A frame is the
 // colour matrix plus the schedule's dim, which multiplies every display's own
-// brightness. The watchdog path (sync) re-asserts the frame currently on screen,
-// so it can never cut a fade short by jumping straight to the target.
+// brightness, plus the white cap's share (see whitecap.js), which rides the same
+// ramps and tables as brightness. The watchdog path (sync) re-asserts the frame
+// currently on screen, so it can never cut a fade short by jumping straight to
+// the target.
 
 const { matrixFor, gainsFor, transferFor } = require('./matrix');
 const { MIN_BRIGHTNESS } = require('../store');
@@ -116,12 +118,14 @@ function backlightLevel(config, key) {
   return Math.max(MIN_BRIGHTNESS, Math.round(level / DIM_STEP) * DIM_STEP);
 }
 // What a config asks the screen to show: the grade, the gains the gamma stage
-// would carry if the colour effect fails mid-session, and the schedule's dim.
+// would carry if the colour effect fails mid-session, the schedule's dim, and
+// how much of the white cap is on.
 function frameFor(config) {
   return {
     matrix: matrixFor(config.mode, config.intensity),
     gains: gainsFor(config.mode, config.intensity),
     dim: typeof config.dim === 'number' ? config.dim : 1,
+    cap: typeof config.cap === 'number' ? config.cap : 0,
   };
 }
 // Gains the gamma stage should carry for this frame: neutral when the
@@ -135,8 +139,8 @@ function writeQuartzFrame(frame, config, force) {
   let ok = true;
   for (const display of state.displays) {
     const brightness = brightnessOf(config, display.key, frame.dim);
-    if (force || !displays.matches(display.key, curves, brightness)) {
-      ok = displays.apply(display.key, curves, brightness) && ok;
+    if (force || !displays.matches(display.key, curves, brightness, frame.cap)) {
+      ok = displays.apply(display.key, curves, brightness, frame.cap) && ok;
     }
   }
   return ok;
@@ -154,14 +158,14 @@ function writeFrame(frame, config, opts) {
   let gammaOk = true;
   for (const display of state.displays) {
     const brightness = rampBrightness(config, display, frame.dim);
-    if (force || !displays.matches(display.key, gains, brightness)) {
-      gammaOk = displays.apply(display.key, gains, brightness) && gammaOk;
+    if (force || !displays.matches(display.key, gains, brightness, frame.cap)) {
+      gammaOk = displays.apply(display.key, gains, brightness, frame.cap) && gammaOk;
     }
   }
   return colourOk || gammaOk;
 }
 function sameFrame(a, b) {
-  if (Math.abs(a.dim - b.dim) > 1e-9) return false;
+  if (Math.abs(a.dim - b.dim) > 1e-9 || Math.abs(a.cap - b.cap) > 1e-9) return false;
   for (let i = 0; i < a.matrix.length; i++) {
     if (Math.abs(a.matrix[i] - b.matrix[i]) > 1e-9) return false;
   }
@@ -173,6 +177,7 @@ function blend(a, b, k) {
     matrix: a.matrix.map((v, i) => v + (b.matrix[i] - v) * k),
     gains: a.gains.map((v, i) => v + (b.gains[i] - v) * k),
     dim: a.dim + (b.dim - a.dim) * k,
+    cap: a.cap + (b.cap - a.cap) * k,
   };
 }
 // Ease in and out, so a handover reads as a deliberate fade rather than a ramp.
@@ -209,7 +214,7 @@ function apply(config, opts) {
   const force = !opts || opts.force !== false;
   liveConfig = config;
   const target = frameFor(config);
-  state.applied = { modeId: config.mode, intensity: config.intensity, dim: target.dim };
+  state.applied = { modeId: config.mode, intensity: config.intensity, dim: target.dim, cap: target.cap };
   // Already fading: head for the newest target from wherever we are. Any genuine
   // change retargets the fade, animate flag or not, so a slider move made
   // mid-fade is heard instead of being flattened by the next tick.
