@@ -98,11 +98,13 @@ function init() {
   return state;
 }
 // A display's own brightness times the schedule's dim, never below the floor
-// the Brightness tab promises.
+// the Brightness tab promises, plus any nudge from the brightness keys.
 function brightnessOf(config, key, dim) {
   const value = config.brightness ? config.brightness[key] : undefined;
   const own = typeof value === 'number' ? value : 1;
-  return dim < 1 ? Math.max(MIN_BRIGHTNESS, own * dim) : own;
+  const base = dim < 1 ? Math.max(MIN_BRIGHTNESS, own * dim) : own;
+  const nudge = typeof config.nudge === 'number' ? config.nudge : 0;
+  return nudge ? Math.min(1, Math.max(MIN_BRIGHTNESS, base + nudge)) : base;
 }
 // The ramp's share of a display's brightness. The backlight carries all of it where
 // it can. Neutral while still asking, so a level already held by the monitor is not
@@ -110,11 +112,12 @@ function brightnessOf(config, key, dim) {
 function rampBrightness(config, display, dim) {
   return display.backlight === false ? brightnessOf(config, display.key, dim) : 1;
 }
-// The backlight's share: all of it, schedule's dim included, in steps while dimmed.
+// The backlight's share: all of it, schedule's dim included, in steps while dimmed
+// or nudged.
 function backlightLevel(config, key) {
   const dim = typeof config.dim === 'number' ? config.dim : 1;
   const level = brightnessOf(config, key, dim);
-  if (dim >= 1) return level;
+  if (dim >= 1 && !config.nudge) return level;
   return Math.max(MIN_BRIGHTNESS, Math.round(level / DIM_STEP) * DIM_STEP);
 }
 // What a config asks the screen to show: the grade, the gains the gamma stage

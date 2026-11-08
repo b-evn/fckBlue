@@ -62,7 +62,7 @@ function resolve(points, now = new Date()) {
   return sample(points, minuteOfDay(now));
 }
 
-function create({ getConfig, onApply, onDim = () => {}, now = () => new Date() }) {
+function create({ getConfig, onApply, onDim = () => {}, onPoint = () => {}, now = () => new Date() }) {
   let timer = null;
   let lastPointId = null;
   // True while the screen shows what the schedule put there; a manual pick
@@ -98,6 +98,8 @@ function create({ getConfig, onApply, onDim = () => {}, now = () => new Date() }
       return;
     }
     if (force || at.point.id !== lastPointId) {
+      // A new point lets go of what was set by hand on top of the last one.
+      if (at.point.id !== lastPointId) onPoint(at);
       lastPointId = at.point.id;
       apply(at, true);
     } else if (driving && at.gliding) {

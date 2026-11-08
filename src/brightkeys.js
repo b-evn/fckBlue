@@ -1,0 +1,152 @@
+// Brightness keys: every monitor up or down a step at once, from anywhere.
+//
+// Desktop monitors have no brightness keys, and their own menus are a hunt. A
+// press moves the screen you are looking at by one 5% step and every other
+// monitor by the same amount, so the difference between them stays as set.
+//
+// With the schedule on, a press is a nudge on top of it, like a mode picked by
+// hand: it rides along as the curve glides and lets go when the next point
+// begins. With the schedule off there is nothing to ride, so a press moves the
+// monitors' own levels and they stay there.
+//
+// A monitor may save each DDC/CI write to its own storage, so a burst of presses
+// becomes one write once the keys go quiet; the screen's gamma-dimmed monitors
+// and the level shown move at once.
+
+const STEP = 0.05;
+const KEYS = { up: 'Control+Alt+PageUp', down: 'Control+Alt+PageDown' };
+const WRITE_DELAY_MS = 350;
+const EPS = 1e-6;
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+// Where one press takes a level: to the next 5% mark in its direction, so a
+// level the curve left between marks lands on one. At an end it stays, and says
+// which end it met.
+function stepLevel(level, dir, floor) {
+  if (dir > 0 && level >= 1 - EPS) return { level: 1, edge: 'top' };
+  if (dir < 0 && level <= floor + EPS) return { level: floor, edge: 'floor' };
+  const marks = level / STEP;
+  const next = dir > 0 ? (Math.floor(marks + EPS) + 1) * STEP : (Math.ceil(marks - EPS) - 1) * STEP;
+  return { level: clamp(Math.round(next * 100) / 100, floor, 1), edge: null };
+}
+
+// What a display shows: its own level times the schedule's dim, never below the
+// floor, plus the nudge. base is the same without the nudge: where the schedule
+// alone would put it. A monitor dimmed over DDC/CI follows the dim in 5% steps,
+// so stepped counts from the step it actually shows.
+function levelOf({ own, dim, nudge, floor, min, stepped = false }) {
+  let base = dim < 1 ? Math.max(min, own * dim) : own;
+  if (stepped && dim < 1) base = Math.max(min, Math.round(base / STEP) * STEP);
+  const level = nudge ? clamp(base + nudge, min, 1) : base;
+  return { base, level: Math.max(floor, level) };
+}
+
+function create({
+  globalShortcut,
+  screen,
+  getConfig,
+  getDisplays,
+  dim,
+  min,
+  floorOf,
+  save,
+  apply,
+  sync,
+  osd = null,
+}) {
+  let nudge = 0;
+  let writeTimer = null;
+
+  const scheduleOn = () => getConfig().schedule.enabled;
+  const ownOf = (key) => {
+    const value = getConfig().brightness[key];
+    return typeof value === 'number' ? value : 1;
+  };
+
+  // The display under the pointer is the one you are looking at, and the one
+  // whose level a press is measured against.
+  function shownDisplay() {
+    const displays = getDisplays();
+    if (!displays.length) return null;
+    if (screen) {
+      const at = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      const match = displays.find((d) => d.key === String(at.id))
+        || displays.find((d) => d.x === at.bounds.x && d.width === at.bounds.width && d.height === at.bounds.height);
+      if (match) return match;
+    }
+    return displays.find((d) => d.primary) || displays[0];
+  }
+
+  function stateOf(display) {
+    const on = scheduleOn();
+    return levelOf({
+      own: ownOf(display.key),
+      dim: on ? dim() : 1,
+      nudge: on ? nudge : 0,
+      floor: floorOf(display),
+      min,
+      stepped: display.backlight !== false,
+    });
+  }
+
+  function writeSoon() {
+    clearTimeout(writeTimer);
+    writeTimer = setTimeout(async () => {
+      writeTimer = null;
+      const result = await sync();
+      if (osd) osd.written(result);
+    }, WRITE_DELAY_MS);
+  }
+
+  function step(dir) {
+    const display = shownDisplay();
+    if (!display) return null;
+    const floor = floorOf(display);
+    const { base, level } = stateOf(display);
+    const to = stepLevel(level, dir, floor);
+    if (!to.edge) {
+      const delta = to.level - level;
+      if (scheduleOn()) {
+        nudge = Math.abs(to.level - base) < EPS ? 0 : to.level - base;
+      } else {
+        const patch = {};
+        for (const d of getDisplays()) patch[d.key] = clamp(ownOf(d.key) + delta, min, 1);
+        patch[display.key] = to.level;
+        save(patch);
+      }
+      apply();
+      writeSoon();
+    }
+    const shown = {
+      level: to.edge ? level : to.level, base: scheduleOn() ? base : null, floor, dir, edge: to.edge, display, screens: getDisplays().length,
+    };
+    if (osd) osd.show(shown);
+    return shown;
+  }
+
+  return {
+    register() {
+      const ok = [];
+      for (const [name, accelerator] of Object.entries(KEYS)) {
+        try {
+          if (globalShortcut.register(accelerator, () => step(name === 'up' ? 1 : -1))) ok.push(name);
+        } catch {
+          /* another app owns the combo; the window and the CLI still work */
+        }
+      }
+      return ok;
+    },
+    step,
+    // On top of the schedule, as a share of full brightness.
+    nudge: () => (scheduleOn() ? nudge : 0),
+    // The next point lets go of a nudge.
+    clear() {
+      if (!nudge) return false;
+      nudge = 0;
+      return true;
+    },
+  };
+}
+
+module.exports = { create, stepLevel, levelOf, KEYS, STEP };

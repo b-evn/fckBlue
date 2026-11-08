@@ -15,6 +15,7 @@ const reader = require('./reader');
 const voice = require('./voice');
 const sun = require('./sun');
 const loginItem = require('./loginitem');
+const brightKeys = require('./brightkeys');
 
 // The reader's own scheme has to be declared before the app is ready.
 reader.registerScheme();
@@ -82,10 +83,10 @@ function pushState() {
   return payload;
 }
 
-// The stored config plus what only exists at runtime: the schedule's dim and
-// the white cap's share.
+// The stored config plus what only exists at runtime: the schedule's dim, the
+// white cap's share and the brightness keys' nudge.
 function frameConfig() {
-  return { ...store.get(), dim: timer.dim(), cap: whiteCap };
+  return { ...store.get(), dim: timer.dim(), cap: whiteCap, nudge: keys.nudge() };
 }
 
 function applyCurrent({ animate = false } = {}) {
@@ -100,12 +101,19 @@ function settle() {
 
 // One pass at a time, since DDC/CI commands must not overlap. A change arriving
 // mid-pass runs one more when it ends, which is what paces a dragged slider.
-async function syncBacklight() {
+// Resolves once the monitors hold the newest level, with whether they all answered.
+let backlightPass = null;
+function syncBacklight() {
   if (backlightBusy) {
     backlightAgain = true;
-    return;
+    return backlightPass;
   }
   backlightBusy = true;
+  backlightPass = runBacklight();
+  return backlightPass;
+}
+
+async function runBacklight() {
   let settled = true;
   do {
     backlightAgain = false;
@@ -118,6 +126,7 @@ async function syncBacklight() {
   // What the monitors answered decides who carries the dimming.
   applyCurrent();
   pushState();
+  return settled;
 }
 
 function setBrightness(patch) {
@@ -247,7 +256,9 @@ function applyCliArgs(argv) {
     setMode(store.get().mode, parsePercent(intensity), { animate: false });
   }
 
-  if (brightness !== null) {
+  if (brightness === 'up' || brightness === 'down') {
+    keys.step(brightness === 'up' ? 1 : -1);
+  } else if (brightness !== null) {
     const value = parsePercent(brightness);
     if (value !== undefined) {
       const patch = {};
@@ -414,6 +425,31 @@ timer = scheduler.create({
     syncBacklight();
     pushState();
   },
+  // A nudge from the brightness keys lasts until the next point.
+  onPoint: () => {
+    if (!keys.clear() || !booted) return;
+    applyCurrent({ animate: true });
+    syncBacklight();
+    pushState();
+  },
+});
+
+// --- brightness keys --------------------------------------------------------
+
+const keys = brightKeys.create({
+  globalShortcut,
+  screen,
+  getConfig: store.get,
+  getDisplays: () => filter.state.displays,
+  dim: () => timer.dim(),
+  min: store.MIN_BRIGHTNESS,
+  floorOf: (display) => (display.backlight === false ? filter.GAMMA_FLOOR : store.MIN_BRIGHTNESS),
+  save: (patch) => store.save({ brightness: { ...store.get().brightness, ...patch } }),
+  apply: () => {
+    applyCurrent();
+    pushState();
+  },
+  sync: () => syncBacklight(),
 });
 
 // --- window ---------------------------------------------------------------
@@ -810,6 +846,7 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     } catch {
       /* another app owns the combo; the tray and window still work */
     }
+    keys.register();
 
     // Windows drops the colour effect, and DWM restores default gamma ramps, across
     // sleep, lock, display changes and some fullscreen transitions. The watchdog only
