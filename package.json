@@ -10,9 +10,9 @@
     "start": "electron .",
     "icons": "node tools/gen-icons.js",
     "readme-art": "node tools/gen-readme-art.js",
-    "predist": "npm run icons",
+    "predist": "node tools/clean-dist.js && npm run icons",
     "dist": "electron-builder --win",
-    "predist:mac": "npm run icons",
+    "predist:mac": "node tools/clean-dist.js && npm run icons",
     "dist:mac": "electron-builder --mac",
     "test": "node tools/test-schedule.js && node tools/test-night.js && node tools/test-appearance.js && node --no-warnings tools/test-classifier.mjs && node --no-warnings tools/test-titles.mjs && node --no-warnings tools/test-speech.mjs && electron tools/test-reader.js",
     "test:listen": "electron tools/test-listen.js"
