@@ -86,6 +86,19 @@ Select text and a menu opens beside it.
 - **Speak** the selection, **read on** from it, **copy** it with or without its page, **find** it in the document or **search the web** for it.
 - Click a mark to change or remove it. Marks stay with the document, like your place.
 
+## Brightness keys
+
+`Ctrl+Alt+PgUp` and `Ctrl+Alt+PgDn` (`Control+Option+Page Up/Down` on a Mac) turn every monitor up or down a 5% step, from anywhere. Desktop monitors have no brightness keys of their own.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/keys-light.png">
+  <img alt="Pip on the brightness pill three times: drowsy-eyed at 45%, ten under the schedule; eyes wider at 70%, fifteen over; wide awake at 100%, bumping the top edge." src="docs/keys-dark.png">
+</picture>
+
+- **On top of the schedule.** A press adds to or takes from what the curve says, and the pill shows by how much. The next point lets go, like a mode picked by hand. With the schedule off, the monitors' own levels move and stay there.
+- **Every screen at once.** The screen under the pointer moves one step and the others move by the same amount, so the difference between them stays. A burst of presses becomes one DDC/CI write when you stop, since a monitor may save every write.
+- **Pip** opens its eyes with the level and its glass glows with it. It hops a little on each press, leans into a held key and blinks once the monitors hold the new level. A screen that did not answer keeps a hollow dot.
+
 ## The window
 
 <picture>
@@ -103,11 +116,12 @@ Select text and a menu opens beside it.
 ```sh
 fckBlue --mode redonly --intensity 60
 fckBlue --brightness 50
+fckBlue --brightness down
 fckBlue --schedule off
 fckBlue --read paper.pdf
 ```
 
-A second launch passes these to the running app over a local pipe, which makes it easy to drive from scripts or a Stream Deck. Values are fractions (`0.6`) or percentages (`60`). Run `fckBlue` with no arguments in a terminal to get a small control panel right in the terminal.
+A second launch passes these to the running app over a local pipe, which makes it easy to drive from scripts or a Stream Deck. Values are fractions (`0.6`) or percentages (`60`). `--brightness up` and `down` step like the brightness keys. Run `fckBlue` with no arguments in a terminal to get a small control panel right in the terminal.
 
 On a Mac the same commands and panel come from `fckblue`, which ships inside the app and talks to it over a Unix socket. Put it on your PATH once:
 

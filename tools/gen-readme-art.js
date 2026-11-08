@@ -579,6 +579,53 @@ function marking(t, { marks: s }) {
   </div>`) };
 }
 
+// --- the brightness keys --------------------------------------------------------
+
+// Stands in for osd-preload.js: the shot hands Pip a press the way main would.
+const OSD_STUB = `window.osd = { onShow: (h) => { window.show = h; }, onWritten: () => {}, gone: () => {} };`;
+const KEY_SCENES = [
+  { name: 'down', steps: [{ level: 0.45, dir: -1 }], wait: 1100, caption: 'Darker: its eyes close with the screen.' },
+  { name: 'up', steps: [{ level: 0.7, dir: 1 }], wait: 1100, caption: 'Brighter, on top of the schedule.' },
+  { name: 'top', steps: [{ level: 0.95, dir: 1 }, { level: 1, dir: 1 }, { level: 1, dir: 1, edge: 'top' }], wait: 90, caption: 'At full: a bump, and no further.' },
+];
+
+async function keyShots(theme) {
+  const preload = path.join(scratch, 'osd-stub.js');
+  fs.writeFileSync(preload, OSD_STUB);
+  const scale = 2;
+  const win = new BrowserWindow({
+    show: false, frame: false, transparent: true, backgroundColor: '#00000000', enableLargerThanScreen: true,
+    width: 364 * scale, height: 140 * scale, webPreferences: { offscreen: true, preload, contextIsolation: false, sandbox: false },
+  });
+  const shots = {};
+  for (const scene of KEY_SCENES) {
+    await win.loadFile(path.join(root, 'renderer', 'osd', 'osd.html'));
+    win.webContents.setZoomFactor(scale);
+    for (const [i, step] of scene.steps.entries()) {
+      const shown = { base: 0.55, floor: 0.2, edge: null, screens: 2, mood: 'red', theme, ...step };
+      await win.webContents.executeJavaScript(`window.show(${JSON.stringify(shown)})`);
+      await new Promise((resolve) => setTimeout(resolve, i === scene.steps.length - 1 ? scene.wait : 700));
+    }
+    shots[scene.name] = (await win.webContents.capturePage()).toPNG().toString('base64');
+  }
+  win.destroy();
+  return shots;
+}
+
+function keys(t, shots) {
+  const W = 393;
+  const H = 151;
+  const panel = (scene) => `<div style="display:flex;flex-direction:column;align-items:center;gap:14px">
+    <div style="width:${W}px;height:${H + 20}px;border-radius:16px;border:1px solid ${t.line};overflow:hidden;position:relative;
+      background:linear-gradient(160deg, ${t.top}, ${t.bg})">
+      <img src="data:image/png;base64,${shots[scene.name]}" style="position:absolute;left:0;bottom:-10px;width:${W}px;height:${H}px">
+    </div>
+    <div style="font-size:18px;color:${t.muted}">${scene.caption}</div></div>`;
+  return page(t, 1280, 300, `<div class="frame" style="display:flex;justify-content:center;align-items:center;gap:22px">
+    ${KEY_SCENES.map(panel).join('')}
+  </div>`);
+}
+
 app.disableHardwareAcceleration();
 
 // Every picture, or only those named: `npm run readme-art -- listen marks`.
@@ -601,6 +648,7 @@ app.whenReady().then(async () => {
     if (wanted('window')) fs.writeFileSync(path.join(out, `window-${name}.png`), await rasterize(windows(t, await windowShots(name)), 1280, 640));
     if (wanted('reading')) fs.writeFileSync(path.join(out, `reading-${name}.png`), await readingAnimation(t, readerShot));
     if (wanted('listen')) fs.writeFileSync(path.join(out, `listen-${name}.png`), await rasterize(listening(t, inUse), 1280, 640));
+    if (wanted('keys')) fs.writeFileSync(path.join(out, `keys-${name}.png`), await rasterize(keys(t, await keyShots(name)), 1280, 300));
     if (wanted('marks')) {
       const { html: card, height } = marking(t, inUse);
       fs.writeFileSync(path.join(out, `marks-${name}.png`), await rasterize(card, 1280, height));
