@@ -59,6 +59,32 @@ Some content is better darkened where it lives. Once:
 - **Word and Outlook** darken their pages in dark appearance when Office's theme follows the system. Excel and PowerPoint keep white canvases.
 - **Skim** on a Mac has *Invert colors in Dark Mode*, which then follows Night too.
 
+## Listening
+
+The Night Reader reads aloud, so you can close your eyes, or turn the screen off and keep listening.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/listen-light.png">
+  <img alt="The Night Reader at night reading this README aloud: the sentence being read lit in coral, a play button beside a paragraph and another at the page's corner, and the player at the foot of the window." src="docs/listen-dark.png">
+</picture>
+
+- **The voice** is [OmniVoice](https://github.com/k2-fsa/OmniVoice) on your own GPU, the same `server.py` call.ai speaks through. fckBlue starts it from `%USERPROFILE%\OmniVoice` shortly after it opens and leaves it running. Without it, the system voice reads.
+- **Text is read the way a person would read it.** Citations, footnote marks, running heads and page numbers are skipped. Units, temperatures, fractions, years, symbols and LaTeX are said as words, and a transcript's "DR:" becomes "Danny:".
+- `Ctrl+Shift+Space` starts and pauses. `Alt+←` and `Alt+→` step a sentence back or on. `Esc` stops.
+
+### Marks
+
+Select text and a menu opens beside it.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/marks-light.png">
+  <img alt="Text marked in coral, amber and wine and underlined, with the selection menu open; beside it the same view under Red only at full strength, where the marks still differ by shape." src="docs/marks-dark.png">
+</picture>
+
+- **Highlight** in coral, amber or wine, **underline**, **strike through** or add a **note**. The highlights differ in shape as well as colour (a wash, a double line, a wave), so they stay apart under Red only at full strength. Choose one the text already has and it comes off.
+- **Speak** the selection, **read on** from it, **copy** it with or without its page, **find** it in the document or **search the web** for it.
+- Click a mark to change or remove it. Marks stay with the document, like your place.
+
 ## The window
 
 <picture>

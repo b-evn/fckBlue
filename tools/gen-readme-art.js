@@ -10,7 +10,7 @@ const electron = require('electron');
 if (typeof electron === 'string') {
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
-  const run = cp.spawnSync(electron, [__filename], { stdio: 'inherit', env });
+  const run = cp.spawnSync(electron, [__filename, ...process.argv.slice(2)], { stdio: 'inherit', env });
   process.exit(run.status ?? 1);
 }
 const { app, BrowserWindow, nativeTheme } = electron;
@@ -236,10 +236,12 @@ const README_CSS = `
   code { font: 85% ui-monospace, Consolas, monospace; padding: 0.2em 0.4em; border-radius: 6px; background: rgba(129, 139, 152, 0.12); }
 `;
 
-async function readmePdf() {
+// From the top to `until` by default; `from` starts it at a later heading.
+async function readmePdf({ from = null, until = '\n## Reading at night' } = {}) {
   const markdown = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-  const cut = markdown.indexOf('\n## Reading at night');
-  const body = marked.parse(cut > 0 ? markdown.slice(0, cut) : markdown);
+  const start = from ? Math.max(0, markdown.indexOf(from)) : 0;
+  const cut = markdown.indexOf(until, start + 1);
+  const body = marked.parse(markdown.slice(start, cut > 0 ? cut : undefined));
   const file = path.join(scratch, 'readme.html');
   fs.writeFileSync(file, `<!doctype html><html><head><meta charset="utf-8">
     <title>fckBlue</title><base href="${pathToFileURL(root + path.sep).href}"><style>${README_CSS}</style></head><body>${body}</body></html>`);
@@ -399,20 +401,213 @@ async function readingAnimation(t, shots) {
   return Buffer.from(UPNG.encode(frames, size.width, size.height, 0, delays));
 }
 
+// --- the reader in use: marks and listening ---------------------------------------
+
+// The reader at night on the README's own Reading at night section, with marks made through its own menu,
+// then the sentence being read lit and the player showing: the real UI in a
+// made-up moment, as the window shots are. The voice itself is not run.
+// A hidden window does not always repaint after a change of style alone, so a
+// capture can show the page as it was. A size nudge makes it draw afresh (a
+// scroll would too, but it closes the menu).
+async function repaint(win) {
+  win.setContentSize(READER_W * 2, READER_H * 2 + 2);
+  await new Promise((r) => setTimeout(r, 400));
+  win.setContentSize(READER_W * 2, READER_H * 2);
+  await new Promise((r) => setTimeout(r, 700));
+}
+
+// Each shot gets a window of its own: a hidden window captured twice can hand
+// back tiles from the first capture.
+async function openInUse(file) {
+  readerNight = { on: true, phase: 'night' };
+  const win = await reader.open(file, { hidden: true });
+  win.setContentSize(READER_W * 2, READER_H * 2);
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const wait = async (test) => {
+    for (let i = 0; i < 200 && !(await js(test).catch(() => false)); i++) await new Promise((r) => setTimeout(r, 100));
+  };
+  await wait(`!!document.querySelector('.page[data-page-number="1"] canvas.fck-out')`);
+  win.webContents.setZoomFactor(2);
+  await new Promise((r) => setTimeout(r, 1500));
+  await wait(`!document.querySelector('.page[data-page-number="1"].loadingIcon') && !!document.querySelector('.page[data-page-number="1"] .textLayer span')`);
+  await win.webContents.insertCSS('*,*::before,*::after{transition:none!important;animation:none!important}');
+  // Words on the page by what they say, across the text layer's spans.
+  await js(`window.__find = (phrase) => {
+    const nodes = [];
+    for (const layer of document.querySelectorAll('.textLayer')) {
+      const w = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) nodes.push(n);
+    }
+    // Matched without spaces: the text layer has none where a line breaks.
+    const chars = [];
+    const space = (c) => c === ' ' || c === '\\n' || c === '\\u00a0';
+    for (const n of nodes) for (let i = 0; i < n.nodeValue.length; i++) if (!space(n.nodeValue[i])) chars.push([n, i]);
+    const flat = chars.map(([n, i]) => n.nodeValue[i]).join('');
+    const want = phrase.split(' ').join('');
+    const at = flat.indexOf(want);
+    if (at < 0) return null;
+    const end = at + want.length - 1;
+    const r = document.createRange();
+    r.setStart(chars[at][0], chars[at][1]);
+    r.setEnd(chars[end][0], chars[end][1] + 1);
+    return r;
+  };
+  window.__select = (phrase) => {
+    const r = __find(phrase); if (!r) return false;
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    const box = r.getClientRects()[r.getClientRects().length - 1]; const c = document.getElementById('container');
+    c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: box.left, clientY: box.top }));
+    c.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, clientX: box.right, clientY: box.top }));
+    return true;
+  };
+  true;`);
+  const rect = (sel) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+  return { win, js, rect };
+}
+
+async function readerInUse(file) {
+  let { win, js, rect } = await openInUse(file);
+  const mark = async (phrase, button) => {
+    if (!(await js(`__select(${JSON.stringify(phrase)})`))) throw new Error(`not on the page: ${phrase}`);
+    await new Promise((r) => setTimeout(r, 250));
+    await js(`document.querySelector('.menu ${button}').click()`);
+    await new Promise((r) => setTimeout(r, 200));
+  };
+  await mark('A white page is mostly lit pixels', '.swatch-coral');
+  await mark('gives off a fraction of the light', '.swatch-amber');
+  await mark('never by flipping your whole screen', '.swatch-wine');
+  await mark('with two edges you drag', '[title="Underline"]');
+  // The menu, open on a selection.
+  await repaint(win);
+  await js(`__select('one dark band on the schedule')`);
+  await new Promise((r) => setTimeout(r, 700));
+  const marks = { menu: await rect('.menu'), first: await rect('.mk-coral'), png: (await win.webContents.capturePage()).toPNG().toString('base64') };
+
+  win.destroy();
+
+  // Listening, in a window of its own: marks hidden, a sentence lit, the player
+  // out, a paragraph's play button where the pointer is and the page's own at its corner.
+  ({ win, js, rect } = await openInUse(file));
+  await win.webContents.insertCSS('.mark-layer{display:none!important}');
+  await js(`(() => {
+    const r = __find('Everything below follows it, and nothing happens by itself outside it.');
+    CSS.highlights.set('fck-speaking', new Highlight(r));
+    const p = document.getElementById('player'); p.hidden = false; p.dataset.state = 'playing';
+    document.getElementById('player-status').textContent = 'p. 1';
+    document.getElementById('listen').setAttribute('aria-pressed', 'true');
+    document.body.classList.add('listening');
+    const line = __find('Dark appearance at night').getBoundingClientRect();
+    const target = document.elementFromPoint(line.left + 30, line.top + line.height / 2);
+    target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: line.left + 30, clientY: line.top + line.height / 2 }));
+  })()`);
+  await js(`document.querySelector('.page[data-page-number="1"]').classList.add('show-start')`);
+  await new Promise((r) => setTimeout(r, 600));
+  await repaint(win);
+  const listen = {
+    para: await rect('.para-listen'),
+    page: await js(`(() => { const c = document.getElementById('container').getBoundingClientRect(); const b = [...document.querySelectorAll('.page > .page-listen')].map((e) => e.getBoundingClientRect()).find((r) => r.top > c.top && r.bottom < c.bottom); return b ? { x: b.left, y: b.top, w: b.width, h: b.height } : null; })()`),
+    // The sentence's last line, for a dot just after it.
+    spoken: await js(`(() => { const rs = [...[...CSS.highlights.get('fck-speaking')][0].getClientRects()]; const r = rs[rs.length - 1]; return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`),
+    player: await rect('#player'),
+    bar: await rect('#listen'),
+    png: (await win.webContents.capturePage()).toPNG().toString('base64'),
+  };
+  win.destroy();
+  return { marks, listen };
+}
+
+// A numbered dot on the shot, at a point in the reader's own CSS pixels.
+const LISTEN_SHOW_W = 820;
+function dot(n, x, y, scale) {
+  return `<div style="position:absolute;left:${Math.round(x * scale) - 15}px;top:${Math.round(y * scale) - 15}px;width:30px;height:30px;border-radius:50%;
+    display:grid;place-items:center;background:${RED};color:#fff;font-size:16px;font-weight:700;
+    box-shadow:0 0 0 3px rgba(22,20,18,0.9),0 0 18px rgba(255,45,45,0.6)">${n}</div>`;
+}
+
+function listening(t, { listen: s }) {
+  const scale = LISTEN_SHOW_W / READER_W;
+  const h = Math.round(READER_H * scale);
+  const items = [
+    ['Listen', 'reads from the first paragraph on screen.'],
+    ['Any paragraph', 'gets a play button when the pointer rests on it.'],
+    ['Every page', 'has one in its top margin, to read it from the top.'],
+    ['The sentence being read', 'is lit, and the page follows it.'],
+    ['The player', 'pauses, steps a sentence back or on, sets the pace and turns the screen off. It fades back while you read.'],
+  ];
+  return page(t, 1280, 640, `<div class="frame" style="display:flex;align-items:center;gap:44px;padding:0 48px 0 40px">
+    <div style="position:absolute;left:-120px;top:-160px;width:760px;height:760px;border-radius:50%;
+      background:radial-gradient(circle, rgba(255,45,45,0.14), rgba(255,45,45,0) 62%)"></div>
+    <div style="position:relative;flex:none;width:${LISTEN_SHOW_W}px;height:${h}px;border-radius:14px;overflow:hidden;border:1px solid ${t.line};
+      box-shadow:0 30px 60px -20px rgba(0,0,0,0.55),0 10px 24px -12px rgba(0,0,0,0.4)">
+      <img src="data:image/png;base64,${s.png}" style="position:absolute;inset:0;width:100%;height:100%">
+      ${dot(1, s.bar.x + s.bar.w / 2, s.bar.y + s.bar.h + 20, scale)}
+      ${dot(2, s.para.x - 20, s.para.y + s.para.h / 2, scale)}
+      ${dot(3, s.page.x + s.page.w + 22, s.page.y + s.page.h / 2, scale)}
+      ${dot(4, s.spoken.x + s.spoken.w + 22, s.spoken.y + s.spoken.h / 2, scale)}
+      ${dot(5, s.player.x - 22, s.player.y + s.player.h / 2, scale)}
+    </div>
+    <ol style="position:relative;list-style:none;display:flex;flex-direction:column;gap:18px">
+      ${items.map(([b, rest], i) => `<li style="display:flex;gap:14px;font-size:18px;line-height:1.4;color:${t.muted}">
+        <span style="flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:${RED};color:#fff;font-size:14px;font-weight:700">${i + 1}</span>
+        <span><b style="color:${t.text};font-weight:650">${b}</b> ${rest}</span></li>`).join('')}
+    </ol>
+  </div>`);
+}
+
+// The marks and the menu, and beside them the same as Red only at full strength
+// shows them, when the screen keeps nothing but red.
+function marking(t, { marks: s }) {
+  // The marks and the whole menu, scaled to fit two side by side.
+  const x0 = Math.max(0, s.first.x - 24);
+  const y0 = Math.max(0, s.first.y - 26);
+  const x1 = Math.min(READER_W, Math.max(s.menu.x + s.menu.w + 16, x0 + 420));
+  const y1 = Math.min(READER_H, s.menu.y + s.menu.h + 16);
+  const PANEL = 570;
+  const k = PANEL / (x1 - x0);
+  const h = Math.round((y1 - y0) * k);
+  const panel = (filter, caption) => `<div style="display:flex;flex-direction:column;align-items:center;gap:16px">
+    <div style="position:relative;width:${PANEL}px;height:${h}px;border-radius:14px;overflow:hidden;border:1px solid ${t.line};
+      box-shadow:0 30px 60px -20px rgba(0,0,0,0.55),0 10px 24px -12px rgba(0,0,0,0.4)">
+      <img src="data:image/png;base64,${s.png}" style="position:absolute;left:${-x0 * k}px;top:${-y0 * k}px;width:${READER_W * k}px;height:${READER_H * k}px;${filter}">
+    </div>
+    <div style="font-size:18px;color:${t.muted}">${caption}</div></div>`;
+  return { height: h + 110, html: page(t, 1280, h + 110, `<svg width="0" height="0" style="position:absolute"><filter id="redonly" color-interpolation-filters="sRGB">
+      <feColorMatrix type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter></svg>
+    <div class="frame" style="display:flex;justify-content:center;align-items:center;gap:40px">
+    ${panel('', 'Coral, amber, wine and underline. Select text for the menu.')}
+    ${panel('filter:url(#redonly)', 'The same under Red only at 100%: still apart by shape.')}
+  </div>`) };
+}
+
 app.disableHardwareAcceleration();
+
+// Every picture, or only those named: `npm run readme-art -- listen marks`.
+const only = process.argv.slice(2).filter((a) => !a.startsWith('-') && !a.endsWith('.js'));
+const wanted = (name) => !only.length || only.includes(name);
 
 app.whenReady().then(async () => {
   fs.mkdirSync(out, { recursive: true });
   reader.init({ getNight: () => readerNight });
-  const readerShot = await readerShots();
-  for (const [name, t] of Object.entries(THEMES)) {
-    fs.writeFileSync(path.join(out, `hero-${name}.png`), await rasterize(hero(t), 1280, 520));
-    fs.writeFileSync(path.join(out, `moods-${name}.png`), await rasterize(moods(t), 1280, 420));
-    fs.writeFileSync(path.join(out, `window-${name}.png`), await rasterize(windows(t, await windowShots(name)), 1280, 640));
-    fs.writeFileSync(path.join(out, `reading-${name}.png`), await readingAnimation(t, readerShot));
+  const readerShot = wanted('reading') ? await readerShots() : null;
+  let inUse = null;
+  if (wanted('listen') || wanted('marks')) {
+    const night = path.join(scratch, 'README.pdf');
+    fs.writeFileSync(night, await readmePdf({ from: '\n## Reading at night', until: '\n## Listening' }));
+    inUse = await readerInUse(night);
   }
-  fs.writeFileSync(path.join(out, 'pip-sleeping.png'), await rasterize(sleepy(), 240, 216));
-  canvas.destroy();
+  for (const [name, t] of Object.entries(THEMES)) {
+    if (wanted('hero')) fs.writeFileSync(path.join(out, `hero-${name}.png`), await rasterize(hero(t), 1280, 520));
+    if (wanted('moods')) fs.writeFileSync(path.join(out, `moods-${name}.png`), await rasterize(moods(t), 1280, 420));
+    if (wanted('window')) fs.writeFileSync(path.join(out, `window-${name}.png`), await rasterize(windows(t, await windowShots(name)), 1280, 640));
+    if (wanted('reading')) fs.writeFileSync(path.join(out, `reading-${name}.png`), await readingAnimation(t, readerShot));
+    if (wanted('listen')) fs.writeFileSync(path.join(out, `listen-${name}.png`), await rasterize(listening(t, inUse), 1280, 640));
+    if (wanted('marks')) {
+      const { html: card, height } = marking(t, inUse);
+      fs.writeFileSync(path.join(out, `marks-${name}.png`), await rasterize(card, 1280, height));
+    }
+  }
+  if (wanted('pip')) fs.writeFileSync(path.join(out, 'pip-sleeping.png'), await rasterize(sleepy(), 240, 216));
+  if (canvas) canvas.destroy();
   try {
     fs.rmSync(scratch, { recursive: true, force: true });
   } catch {
