@@ -35,7 +35,7 @@ const iconPip = (viewBox) => `<symbol id="icon-pip" viewBox="${viewBox}" overflo
 // him fades out before the edge instead of being cut off.
 function appIcon() {
   return `<svg viewBox="0 0 256 256" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-    <defs>${iconPip('50 98 300 300')}</defs>
+    <defs>${iconPip('50 88 300 300')}</defs>
     <use href="#icon-pip" x="0" y="0" width="256" height="256"/>
   </svg>`;
 }
