@@ -349,7 +349,9 @@ function reading(t, shots) {
 // The loop: hold on day, sweep to night, hold, sweep back. Only the strip the
 // slider crossed changes from one frame to the next, so the APNG stays small.
 // 1.4x, not the 2x of the stills: every frame adds to the file. An offscreen
-// window is no taller than the screen, so each frame is drawn in two halves.
+// window is no taller than the screen, so each frame is drawn in two halves,
+// the page moved up for the second. The move makes each capture a fresh full
+// paint; a window that never moves keeps faint traces of the handle's glow.
 const ART_SCALE = 1.4;
 const FRAME_MS = 45;
 const HALF = READING_H / 2;
@@ -377,14 +379,33 @@ async function readingAnimation(t, shots) {
   const frames = [];
   const delays = [];
   let size = null;
+  // A capture can come back a frame behind: once the top half came back still
+  // showing the bottom, and the loop jumped for a frame. So each half is taken
+  // again, a frame apart, until two in a row agree, and a frame whose halves
+  // match is drawn again.
+  const frame = 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))';
   const half = async (n) => {
-    await win.webContents.executeJavaScript(`document.body.style.transform = 'translateY(-${n * HALF}px)'; new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
-    return win.webContents.capturePage();
+    await win.webContents.executeJavaScript(`document.body.style.transform = 'translateY(-${n * HALF}px)'; ${frame}`);
+    let last = await win.webContents.capturePage();
+    for (let tries = 0; tries < 10; tries++) {
+      await win.webContents.executeJavaScript(frame);
+      const next = await win.webContents.capturePage();
+      if (next.toBitmap().equals(last.toBitmap())) return next;
+      last = next;
+    }
+    throw new Error('a half of the reading loop never settled');
+  };
+  const draw = async (split) => {
+    await win.webContents.executeJavaScript(`set(${split})`);
+    for (let tries = 0; tries < 5; tries++) {
+      const top = await half(0);
+      const bottom = await half(1);
+      if (!top.toBitmap().equals(bottom.toBitmap())) return [top, bottom];
+    }
+    throw new Error('both halves of a reading frame kept coming out the same');
   };
   for (const step of steps) {
-    await win.webContents.executeJavaScript(`set(${step.split})`);
-    const top = await half(0);
-    const bottom = await half(1);
+    const [top, bottom] = await draw(step.split);
     size = { width: top.getSize().width, height: top.getSize().height + bottom.getSize().height };
     const bgra = Buffer.concat([top.toBitmap(), bottom.toBitmap()]);
     const rgba = Buffer.alloc(bgra.length);
@@ -663,4 +684,7 @@ app.whenReady().then(async () => {
   }
   console.log('readme art written');
   app.quit();
+}).catch((err) => {
+  console.error(err);
+  app.exit(1);
 });
