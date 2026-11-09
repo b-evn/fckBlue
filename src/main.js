@@ -18,6 +18,10 @@ const loginItem = require('./loginitem');
 const brightKeys = require('./brightkeys');
 const osd = require('./osd');
 
+// English with a 24-hour clock: without it the OS hands an app with no
+// translations US English, and the time fields grow an AM/PM they have no room for.
+app.commandLine.appendSwitch('lang', 'en-GB');
+
 // The reader's own scheme has to be declared before the app is ready.
 reader.registerScheme();
 const net = require('net');
