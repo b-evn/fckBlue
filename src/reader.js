@@ -635,10 +635,27 @@ function registerIpc() {
     if (typeof file === 'string') openAny(file);
   });
 
+  // A night PDF made in the window, saved where you say, Downloads to begin with.
+  ipcMain.handle('reader:save-export', async (event, { bytes, name } = {}) => {
+    const entry = entryFor(event);
+    if (!entry || !(bytes instanceof Uint8Array) || bytes.length > MAX_BYTES * 4) return null;
+    const safe = String(name || 'Night.pdf').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 140);
+    const { canceled, filePath } = await dialog.showSaveDialog(entry.win, {
+      title: 'Save as night PDF',
+      defaultPath: path.join(app.getPath('downloads'), safe.toLowerCase().endsWith('.pdf') ? safe : `${safe}.pdf`),
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    });
+    if (canceled || !filePath) return null;
+    await fs.promises.writeFile(filePath, bytes);
+    return path.basename(filePath);
+  });
+
   ipcMain.on('reader:menu', (event) => {
     const entry = entryFor(event);
     if (!entry) return;
     const menu = Menu.buildFromTemplate([
+      { label: 'Save as night PDF…', enabled: entry.kind === 'pdf', click: () => event.sender.send('reader:export') },
+      { type: 'separator' },
       { label: 'Open in…', click: async () => {
         const result = await openIn(entry);
         if (result && result.saved) event.sender.send('reader:notice', 'Saved to Downloads');

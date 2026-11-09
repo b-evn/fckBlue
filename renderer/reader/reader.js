@@ -4,6 +4,7 @@
 // draws them. Pip sits in the bar: its eyes follow the night, and it keeps your
 // place.
 
+import './streams.js';
 import * as pdfjsLib from '/node_modules/pdfjs-dist/build/pdf.mjs';
 import { createDarkener, darkenFilter, tameFilter, LOOKS, DEFAULT_LOOK } from './dark.js';
 import { openBook } from './book.js';
@@ -12,6 +13,8 @@ import { pdfText, bookText } from './doctext.js';
 import { createMenu } from './popover.js';
 import { createMarks } from './marks.js';
 import { createListening } from './listen.js';
+import { createSheet, h, icon } from './sheet.js';
+import { nightPdf } from './nightpdf.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 const { EventBus, PDFViewer, PDFLinkService, PDFFindController, LinkTarget } = await import('/node_modules/pdfjs-dist/web/pdf_viewer.mjs');
@@ -19,6 +22,8 @@ const { EventBus, PDFViewer, PDFLinkService, PDFFindController, LinkTarget } = a
 pdfjsLib.GlobalWorkerOptions.workerSrc = '/node_modules/pdfjs-dist/build/pdf.worker.mjs';
 
 const api = window.reader;
+// In a phone's browser, served by fckBlue on the PC (renderer/web/bridge.js).
+const WEB = !!api.web;
 const MAC = navigator.userAgent.includes('Mac');
 const MOD = MAC ? '⌘' : 'Ctrl+';
 const $ = (id) => document.getElementById(id);
@@ -93,7 +98,7 @@ let override = null;
 const isNight = () => (override === null ? nightOutside : override);
 
 let images = {};
-const darkener = createDarkener({ pdfjsLib, isNight, overrideFor: (id) => images[id] || null, photoLevel: () => look.photo });
+const darkener = createDarkener({ pdfjsLib, isNight, overrideFor: (id) => images[id] || null, photoLevel: () => look.photo, look: () => look });
 
 function renderNight() {
   const night = isNight();
@@ -150,6 +155,7 @@ let doc = null;
 
 const menu = createMenu();
 const listening = createListening({ api, speech: window.speech, container: el.container, el, notice: (t, ms) => showNotice(t, ms), isNight });
+const sheet = createSheet();
 const marks = createMarks({
   api,
   container: el.container,
@@ -559,6 +565,7 @@ el.zoomOut.addEventListener('click', () => zoom(1 / 1.2));
 el.zoomValue.addEventListener('click', fit);
 el.zoomValue.title = 'Fit to a reading width';
 el.more.addEventListener('click', () => api.menu());
+if (api.onExport) api.onExport(() => openExport());
 
 // On Windows the bar draws its own window controls; a Mac keeps its traffic lights.
 if (!MAC) {
@@ -696,6 +703,99 @@ document.addEventListener('drop', (event) => {
   const link = event.dataTransfer.getData('text/uri-list');
   if (!event.dataTransfer.files.length && link) api.openLink(link.split('\n')[0].trim());
 });
+
+// --- a night PDF --------------------------------------------------------------------------------
+
+// The document as it looks tonight, to keep: in Books or Files on a phone, in
+// Downloads on the PC. Made here, page by page, so it needs nothing else.
+let exporting = null;
+function openExport() {
+  if (!doc) {
+    showNotice('Night PDFs are made from PDFs. A book reads at night as it is.');
+    return;
+  }
+  if (exporting) return;
+  const n = doc.numPages;
+  const here = viewer.currentPageNumber;
+  const ranges = [{ label: 'Whole document', from: 1, to: n }];
+  const at = contents.length ? currentIndex() : -1;
+  if (at >= 0 && contents[at].where) {
+    const level = contents[at].level;
+    const next = contents.slice(at + 1).find((c) => c.where && c.where > contents[at].where && c.level <= level);
+    const to = next ? next.where - 1 : n;
+    if (to - contents[at].where + 1 < n) ranges.push({ label: tidyTitle(contents[at].title).title.slice(0, 28) || 'This part', from: contents[at].where, to });
+  }
+  if (here > 1) ranges.push({ label: 'From here', from: here, to: n });
+  let range = ranges[0];
+  const seg = h('div', { class: 'sheet-seg', role: 'radiogroup' }, ...ranges.map((r) => h('button', {
+    type: 'button', role: 'radio', 'aria-checked': String(r === range),
+    onclick: (event) => {
+      range = r;
+      for (const b of seg.children) b.setAttribute('aria-checked', String(b === event.currentTarget));
+      sub.textContent = pagesText(r);
+    },
+  }, r.label)));
+  const pagesText = (r) => (r.from === r.to ? `Page ${r.from}` : `Pages ${r.from} to ${r.to}`);
+  const sub = h('p', { class: 'sheet-note', text: pagesText(range) });
+  const bar = h('span', { class: 'sheet-progress', hidden: true }, h('i'));
+  const go = h('button', { type: 'button', class: 'sheet-primary' }, icon('i-save'), h('span', { text: 'Make the night PDF' }));
+  const mb = (b) => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
+  let made = null;
+  let stop = false;
+  const name = `${(el.title.textContent || 'Document').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 100)} (night).pdf`;
+
+  go.addEventListener('click', async () => {
+    if (made) {
+      const blob = new Blob([made], { type: 'application/pdf' });
+      const said = WEB ? await api.saveFile(blob, name) : await api.saveExport(made, name);
+      if (said === 'cancelled' || !said) return;
+      sheet.close();
+      showNotice(WEB ? 'Saved' : `Saved as ${said}`);
+      return;
+    }
+    if (exporting) return;
+    exporting = true;
+    for (const b of seg.children) b.disabled = true;
+    bar.hidden = false;
+    go.disabled = true;
+    go.querySelector('span').textContent = 'Making it…';
+    const total = range.to - range.from + 1;
+    try {
+      made = await nightPdf({
+        pdfjsLib, doc, darkener, from: range.from, to: range.to,
+        title: el.title.textContent, author: el.file.textContent,
+        stopped: () => stop,
+        onPage: (done, all, bytes) => {
+          bar.firstChild.style.width = `${(100 * done) / all}%`;
+          sub.textContent = `Page ${done} of ${all} · ${mb((bytes * all) / done)} or so${WEB && all > 40 ? ' · keep this page open' : ''}`;
+        },
+      });
+    } catch (err) {
+      sub.textContent = `It could not be made: ${err.message}`;
+    } finally {
+      exporting = null;
+    }
+    if (!made) {
+      for (const b of seg.children) b.disabled = false;
+      bar.hidden = true;
+      go.disabled = false;
+      go.querySelector('span').textContent = 'Make the night PDF';
+      return;
+    }
+    sub.textContent = `${total === 1 ? 'One page' : `${total} pages`} in ${ink[0].toUpperCase() + ink.slice(1)}, ready.`;
+    go.disabled = false;
+    go.querySelector('span').textContent = `Save · ${mb(made.length)}`;
+  });
+
+  sheet.open('Save as night PDF', [
+    h('h3', { text: 'Save as night PDF' }),
+    h('p', { class: 'sheet-text', text: 'Exactly how the pages look tonight, photos kept. Any PDF app shows it this way, with nothing else needed. The text stays searchable.' }),
+    ranges.length > 1 ? seg : null,
+    sub,
+    bar,
+    go,
+  ], { closed: () => { stop = true; } });
+}
 
 // --- notices ------------------------------------------------------------------------------
 

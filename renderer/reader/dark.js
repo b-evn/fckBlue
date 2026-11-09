@@ -12,6 +12,12 @@
 //
 //   out = mix(darken(A), tame(A) × photo level, M.alpha × (1 − P.alpha))
 
+import { darkenPixels, tamePixels } from './pixels.js';
+
+// Chromium draws a canvas through an SVG filter; Safari cannot yet, and gets the
+// same sums done by hand (pixels.js).
+const CANVAS_FILTER = typeof CanvasRenderingContext2D !== 'undefined' && 'filter' in CanvasRenderingContext2D.prototype;
+
 // --- the colour --------------------------------------------------------------------
 
 const LUMA = [0.2126, 0.7152, 0.0722];
@@ -99,6 +105,8 @@ const smoothstep = (a, b, v) => {
 const blueFactor = (p) => TAME.strength * smoothstep(TAME.blue[0], TAME.blue[1], Math.sqrt(p));
 const brightFactor = (b) => TAME.bright[2] + (1 - TAME.bright[2]) * smoothstep(TAME.bright[0], TAME.bright[1], b);
 const areaFactor = (w) => smoothstep(TAME.area[0], TAME.area[1], w);
+// The same, for pixels.js to work through by hand.
+const TAME_FACTORS = { TAME, blueFactor, brightFactor, areaFactor };
 
 const tableOf = (fn) => Array.from({ length: TABLE + 1 }, (_, i) => +fn(i / TABLE).toFixed(4)).join(' ');
 
@@ -263,7 +271,7 @@ function decide(stats, pageShare = 0) {
 
 // --- the pipeline ---------------------------------------------------------------------
 
-function createDarkener({ pdfjsLib, isNight, overrideFor, photoLevel = () => LOOKS[DEFAULT_LOOK].photo }) {
+function createDarkener({ pdfjsLib, isNight, overrideFor, photoLevel = () => LOOKS[DEFAULT_LOOK].photo, look = () => LOOKS[DEFAULT_LOOK] }) {
   const { OPS } = pdfjsLib;
   const IMAGE_OPS = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageXObjectRepeat, OPS.paintInlineImageXObjectGroup]);
   const PAINT_OPS = new Set([
@@ -508,6 +516,62 @@ function createDarkener({ pdfjsLib, isNight, overrideFor, photoLevel = () => LOO
     return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
   }
 
+  // The night version of a page pdf.js has drawn on `canvas`: the page darkened,
+  // and the real page where photos show, strong blues tamed, at photo level.
+  async function compose(canvas, page, params) {
+    const out = document.createElement('canvas');
+    out.width = canvas.width;
+    out.height = canvas.height;
+    const ctx = out.getContext('2d', { alpha: false, willReadFrequently: !CANVAS_FILTER });
+    if (CANVAS_FILTER) {
+      ctx.filter = 'url(#fck-darken)';
+      ctx.drawImage(canvas, 0, 0);
+      ctx.filter = 'none';
+    } else {
+      ctx.drawImage(canvas, 0, 0);
+      const img = ctx.getImageData(0, 0, out.width, out.height);
+      darkenPixels(img.data, look());
+      ctx.putImageData(img, 0, 0);
+    }
+
+    const { photos, docs } = photosOf(page);
+    const boxes = page.recordedBBoxes;
+    const rects = [...photos].map((i) => box(boxes, i)).filter(Boolean).map((b) => toCanvas(b, params, canvas)).filter((r) => r.w && r.h);
+    if (rects.length) {
+      const rect = union(rects);
+      const mask = await pass(page, params, (i) => photos.has(i), rect);
+      const panels = panelsOf(page, photos, docs, canvas, params);
+      if (panels.size) {
+        const cover = await pass(page, params, (i) => panels.has(i), rect);
+        const m = mask.getContext('2d');
+        m.globalCompositeOperation = 'destination-out';
+        m.drawImage(cover, 0, 0);
+      }
+      const photo = document.createElement('canvas');
+      photo.width = rect.w;
+      photo.height = rect.h;
+      const p = photo.getContext('2d', { willReadFrequently: !CANVAS_FILTER });
+      const t = params.transform || [1, 0, 0, 1, 0, 0];
+      const width = params.viewport.width * t[0];
+      if (CANVAS_FILTER) {
+        sizeTameFilter(width);
+        p.filter = `url(#fck-photo) brightness(${photoLevel()})`;
+        p.drawImage(canvas, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
+        p.filter = 'none';
+      } else {
+        p.drawImage(canvas, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
+        const img = p.getImageData(0, 0, rect.w, rect.h);
+        tamePixels(img.data, rect.w, rect.h, tameSize(width), photoLevel(), TAME_FACTORS);
+        p.putImageData(img, 0, 0);
+      }
+      p.globalCompositeOperation = 'destination-in';
+      p.drawImage(mask, 0, 0);
+      ctx.drawImage(photo, rect.x, rect.y);
+      mask.width = photo.width = 0;
+    }
+    return out;
+  }
+
   // Builds the night version of one pdf.js canvas, and swaps it in only when done.
   // The canvas pdf.js shows for a page. A first render slower than half a second
   // is drawn into a scratch canvas and shown as a copy of it, so the canvas a
@@ -532,46 +596,10 @@ function createDarkener({ pdfjsLib, isNight, overrideFor, photoLevel = () => LOO
       sources.set(canvas, source);
     }
     if (!isNight()) return;
-    const { page, params } = source;
-    const out = document.createElement('canvas');
-    out.width = canvas.width;
-    out.height = canvas.height;
+    const out = await compose(canvas, source.page, source.params);
     out.className = `${canvas.className} fck-out`.trim();
     out.style.cssText = canvas.style.cssText;
     out.setAttribute('aria-hidden', 'true');
-    const ctx = out.getContext('2d', { alpha: false });
-    ctx.filter = 'url(#fck-darken)';
-    ctx.drawImage(canvas, 0, 0);
-    ctx.filter = 'none';
-
-    const { photos, docs } = photosOf(page);
-    const boxes = page.recordedBBoxes;
-    const rects = [...photos].map((i) => box(boxes, i)).filter(Boolean).map((b) => toCanvas(b, params, canvas)).filter((r) => r.w && r.h);
-    if (rects.length) {
-      const rect = union(rects);
-      const mask = await pass(page, params, (i) => photos.has(i), rect);
-      const panels = panelsOf(page, photos, docs, canvas, params);
-      if (panels.size) {
-        const cover = await pass(page, params, (i) => panels.has(i), rect);
-        const m = mask.getContext('2d');
-        m.globalCompositeOperation = 'destination-out';
-        m.drawImage(cover, 0, 0);
-      }
-      // The real page where photos show, strong blues tamed, at photo level, through the mask.
-      const photo = document.createElement('canvas');
-      photo.width = rect.w;
-      photo.height = rect.h;
-      const p = photo.getContext('2d');
-      const t = params.transform || [1, 0, 0, 1, 0, 0];
-      sizeTameFilter(params.viewport.width * t[0]);
-      p.filter = `url(#fck-photo) brightness(${photoLevel()})`;
-      p.drawImage(canvas, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
-      p.filter = 'none';
-      p.globalCompositeOperation = 'destination-in';
-      p.drawImage(mask, 0, 0);
-      ctx.drawImage(photo, rect.x, rect.y);
-      mask.width = photo.width = 0;
-    }
     if (!canvas.isConnected || !isNight()) return;
     const previous = outs.get(canvas);
     canvas.after(out);
@@ -623,13 +651,17 @@ function createDarkener({ pdfjsLib, isNight, overrideFor, photoLevel = () => LOO
         task.promise.catch(() => {
           if (recording) page.recordedBBoxes = null;
         });
-        if (canvas) {
+        // A page drawn for a night PDF is composed by its caller, never shown.
+        if (canvas && !params.__fckExport) {
           sources.set(canvas, { page, params, detail: canvas.classList.contains('detailView') });
           task.promise.then(() => process(canvas).catch((err) => console.error('fckBlue reader:', err)), () => {});
         }
         return task;
       };
     },
+
+    // A page drawn off screen (by night PDF), as it looks at night.
+    night: (canvas, page, params) => compose(canvas, page, params),
 
     // Night began, or an image changed its treatment: redo what is on screen.
     refresh(page = null) {
@@ -655,4 +687,4 @@ function createDarkener({ pdfjsLib, isNight, overrideFor, photoLevel = () => LOO
   };
 }
 
-export { createDarkener, imageStats, decide, darkenFilter, darkenRGB, tameFilter, tameRGB, tameSize, LOOKS, DEFAULT_LOOK };
+export { createDarkener, imageStats, decide, darkenFilter, darkenRGB, tameFilter, tameRGB, tameSize, TAME_FACTORS, LOOKS, DEFAULT_LOOK };

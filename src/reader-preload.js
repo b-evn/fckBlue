@@ -22,6 +22,9 @@ contextBridge.exposeInMainWorld('reader', {
   setMarks: (marks) => ipcRenderer.send('reader:marks', marks),
   search: (text) => ipcRenderer.send('reader:search', text),
   screenOff: () => ipcRenderer.invoke('reader:screen-off'),
+  // A night PDF: More asks for one, and the finished bytes go to a file.
+  onExport: (handler) => ipcRenderer.on('reader:export', () => handler()),
+  saveExport: (bytes, name) => ipcRenderer.invoke('reader:save-export', { bytes, name }),
 });
 
 // Reading aloud: sentences go to main, which speaks them through OmniVoice and
