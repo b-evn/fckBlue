@@ -236,15 +236,16 @@ const README_CSS = `
   code { font: 85% ui-monospace, Consolas, monospace; padding: 0.2em 0.4em; border-radius: 6px; background: rgba(129, 139, 152, 0.12); }
 `;
 
-// From the top to `until` by default; `from` starts it at a later heading.
-async function readmePdf({ from = null, until = '\n## Reading at night' } = {}) {
+// From the top to `until` by default; `from` starts it at a later heading. A
+// phone gets a page of a phone's proportions, and a title for its shelf.
+async function readmePdf({ from = null, until = '\n## Reading at night', pageSize = 'A4', title = 'fckBlue' } = {}) {
   const markdown = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
   const start = from ? Math.max(0, markdown.indexOf(from)) : 0;
   const cut = markdown.indexOf(until, start + 1);
   const body = marked.parse(markdown.slice(start, cut > 0 ? cut : undefined));
   const file = path.join(scratch, 'readme.html');
   fs.writeFileSync(file, `<!doctype html><html><head><meta charset="utf-8">
-    <title>fckBlue</title><base href="${pathToFileURL(root + path.sep).href}"><style>${README_CSS}</style></head><body>${body}</body></html>`);
+    <title>${title}</title><base href="${pathToFileURL(root + path.sep).href}"><style>${README_CSS}</style></head><body>${body}</body></html>`);
   // The README's dark pictures, as GitHub shows them in its dark theme: the reader
   // keeps those as pictures at night, where the pale light-theme cards read as
   // diagrams and darken with the page.
@@ -256,7 +257,7 @@ async function readmePdf({ from = null, until = '\n## Reading at night' } = {}) 
     Promise.all([...document.images].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; }))),
     new Promise((r) => setTimeout(r, 8000)),
   ])`);
-  const bytes = await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'none' } });
+  const bytes = await win.webContents.printToPDF({ printBackground: true, pageSize, margins: { marginType: 'none' } });
   win.destroy();
   nativeTheme.themeSource = 'system';
   return bytes;
@@ -424,36 +425,8 @@ async function readingAnimation(t, shots) {
 
 // --- the reader in use: marks and listening ---------------------------------------
 
-// The reader at night on the README's own Reading at night section, with marks made through its own menu,
-// then the sentence being read lit and the player showing: the real UI in a
-// made-up moment, as the window shots are. The voice itself is not run.
-// A hidden window does not always repaint after a change of style alone, so a
-// capture can show the page as it was. A size nudge makes it draw afresh (a
-// scroll would too, but it closes the menu).
-async function repaint(win) {
-  win.setContentSize(READER_W * 2, READER_H * 2 + 2);
-  await new Promise((r) => setTimeout(r, 400));
-  win.setContentSize(READER_W * 2, READER_H * 2);
-  await new Promise((r) => setTimeout(r, 700));
-}
-
-// Each shot gets a window of its own: a hidden window captured twice can hand
-// back tiles from the first capture.
-async function openInUse(file) {
-  readerNight = { on: true, phase: 'night' };
-  const win = await reader.open(file, { hidden: true });
-  win.setContentSize(READER_W * 2, READER_H * 2);
-  const js = (code) => win.webContents.executeJavaScript(code);
-  const wait = async (test) => {
-    for (let i = 0; i < 200 && !(await js(test).catch(() => false)); i++) await new Promise((r) => setTimeout(r, 100));
-  };
-  await wait(`!!document.querySelector('.page[data-page-number="1"] canvas.fck-out')`);
-  win.webContents.setZoomFactor(2);
-  await new Promise((r) => setTimeout(r, 1500));
-  await wait(`!document.querySelector('.page[data-page-number="1"].loadingIcon') && !!document.querySelector('.page[data-page-number="1"] .textLayer span')`);
-  await win.webContents.insertCSS('*,*::before,*::after{transition:none!important;animation:none!important}');
-  // Words on the page by what they say, across the text layer's spans.
-  await js(`window.__find = (phrase) => {
+// Words on the page by what they say, across the text layer's spans.
+const FIND_JS = `window.__find = (phrase) => {
     const nodes = [];
     for (const layer of document.querySelectorAll('.textLayer')) {
       const w = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
@@ -472,7 +445,37 @@ async function openInUse(file) {
     r.setStart(chars[at][0], chars[at][1]);
     r.setEnd(chars[end][0], chars[end][1] + 1);
     return r;
+  };`;
+
+// The reader at night on the README's own Reading at night section, with marks made through its own menu,
+// then the sentence being read lit and the player showing: the real UI in a
+// made-up moment, as the window shots are. The voice itself is not run.
+// A hidden window does not always repaint after a change of style alone, so a
+// capture can show the page as it was. A size nudge makes it draw afresh (a
+// scroll would too, but it closes the menu).
+async function repaint(win, w = READER_W, h = READER_H) {
+  win.setContentSize(w * 2, h * 2 + 2);
+  await new Promise((r) => setTimeout(r, 400));
+  win.setContentSize(w * 2, h * 2);
+  await new Promise((r) => setTimeout(r, 700));
+}
+
+// Each shot gets a window of its own: a hidden window captured twice can hand
+// back tiles from the first capture.
+async function openInUse(file) {
+  readerNight = { on: true, phase: 'night' };
+  const win = await reader.open(file, { hidden: true });
+  win.setContentSize(READER_W * 2, READER_H * 2);
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const wait = async (test) => {
+    for (let i = 0; i < 200 && !(await js(test).catch(() => false)); i++) await new Promise((r) => setTimeout(r, 100));
   };
+  await wait(`!!document.querySelector('.page[data-page-number="1"] canvas.fck-out')`);
+  win.webContents.setZoomFactor(2);
+  await new Promise((r) => setTimeout(r, 1500));
+  await wait(`!document.querySelector('.page[data-page-number="1"].loadingIcon') && !!document.querySelector('.page[data-page-number="1"] .textLayer span')`);
+  await win.webContents.insertCSS('*,*::before,*::after{transition:none!important;animation:none!important}');
+  await js(`${FIND_JS}
   window.__select = (phrase) => {
     const r = __find(phrase); if (!r) return false;
     const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
@@ -647,6 +650,164 @@ function keys(t, shots) {
   </div>`);
 }
 
+// --- the phone --------------------------------------------------------------------
+
+// The phone reader as it is: fckBlue's own server in the sandbox, a paired phone
+// in a phone-sized window with touch, at night. The shelf is made up; the page
+// is this README's own Reading at night, printed to a phone-shaped PDF.
+const PHONE_W = 390;
+const PHONE_H = 797; // an iPhone's screen below its status bar
+const PHONE_PORTS = { http: 14716, https: 14717 };
+const SHELF = [
+  { title: "A Room of One's Own", author: 'Virginia Woolf', kind: 'pdf', pages: 172, page: 172, part: 1 },
+  { title: 'Attention Is All You Need', author: 'Vaswani et al.', kind: 'pdf', pages: 15, page: 4, part: 0.27 },
+  { title: 'Middlemarch', author: 'George Eliot', kind: 'epub', pages: 86, page: 12, part: 0.14, section: 'Chapter XII' },
+  { title: 'The Natural History of Selborne', author: 'Gilbert White', kind: 'pdf', pages: 290, page: 61, part: 0.21 },
+];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function phoneShots() {
+  const http = require('http');
+  const phone = require('../src/web/server');
+  const { pdf, PAGES } = require('./fixtures/make-pdfs');
+  const { epub } = require('./fixtures/make-epub');
+  const downloads = path.join(scratch, 'Downloads');
+  fs.mkdirSync(downloads, { recursive: true });
+  app.setPath('downloads', downloads);
+  // Oldest first, so the newest ends on top.
+  SHELF.forEach((d, i) => {
+    const file = path.join(downloads, `${i}.${d.kind}`);
+    fs.writeFileSync(file, d.kind === 'epub' ? epub() : pdf([PAGES.text]));
+    const { key } = reader.web.identifyFrom({ file, fetched: false, kind: d.kind }, { id: `art-${i}`, title: d.title, author: d.author, pages: d.pages });
+    reader.web.notePlace(key, { place: 'page=1', page: d.page, part: d.part, unit: d.kind === 'epub' ? 'ch.' : 'p.', section: d.section });
+  });
+
+  phone.init(reader.web, {
+    label: () => 'DESKTOP',
+    nightWindow: () => ({ start: '00:00', end: '23:59' }),
+    ink: () => reader.ink(),
+    setInk: () => {},
+    shelf: () => reader.shelf(),
+    onChange: () => {},
+    log: () => {},
+  }, { ports: PHONE_PORTS });
+  phone.setOn(true);
+  for (let i = 0; i < 50 && !phone.status().running; i++) await sleep(100);
+  const base = `http://localhost:${PHONE_PORTS.http}`;
+  const post = (p, body, headers = {}) => new Promise((resolve, reject) => {
+    const req = http.request(`${base}${p}`, { method: 'POST', headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ headers: res.headers, json: JSON.parse(Buffer.concat(chunks).toString() || '{}') }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+  const paired = await post('/api/pair', JSON.stringify({ code: phone.status().code }));
+  const token = /fckblue=([^;]+)/.exec(paired.headers['set-cookie'][0])[1];
+  const ses = electron.session.fromPartition('phone-art');
+  await ses.cookies.set({ url: base, name: 'fckblue', value: token });
+
+  // One window a shot, as for the reader: a hidden window captured twice can
+  // hand back tiles from the first capture.
+  const open = async (url) => {
+    const win = new BrowserWindow({
+      show: false, useContentSize: true, enableLargerThanScreen: true, width: PHONE_W * 2, height: PHONE_H * 2,
+      webPreferences: { offscreen: true, session: ses },
+    });
+    // Touch, so the pages take it for a phone: set on a page, kept through the next load.
+    await win.loadURL('about:blank');
+    win.webContents.debugger.attach('1.3');
+    await win.webContents.debugger.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await win.loadURL(`${base}${url}`);
+    win.webContents.setZoomFactor(2);
+    await win.webContents.insertCSS('*,*::before,*::after{transition:none!important;animation:none!important} #tip{display:none!important}');
+    const js = (code) => win.webContents.executeJavaScript(code);
+    const wait = async (test, ms = 30000) => {
+      for (let i = 0; i < ms / 100 && !(await js(test).catch(() => false)); i++) await sleep(100);
+    };
+    const shot = async () => {
+      await repaint(win, PHONE_W, PHONE_H);
+      const png = (await win.webContents.capturePage()).toPNG().toString('base64');
+      win.destroy();
+      return png;
+    };
+    return { js, wait, shot };
+  };
+  const shots = {};
+
+  let p = await open('/');
+  await p.wait(`!document.getElementById('shelf-view').hidden && document.querySelectorAll('#list li').length > 1`);
+  shots.shelf = await p.shot();
+
+  // The page: on the shelf by upload, as a phone opens a file.
+  const bytes = await readmePdf({ from: '\n## Reading at night', until: '\n## Listening', pageSize: { width: 4.6, height: 9.4 }, title: 'Reading at night' });
+  const { json } = await post('/api/upload', bytes, { 'X-Name': encodeURIComponent('Reading at night.pdf'), Cookie: `fckblue=${token}` });
+  const page = `!!document.querySelector('.page[data-page-number="1"] canvas.fck-out') && !!document.querySelector('.page[data-page-number="1"] .textLayer span') && !document.querySelector('.page[data-page-number="1"].loadingIcon')`;
+  p = await open(`/read?r=${json.ref}`);
+  await p.wait(page);
+  await sleep(1200);
+  const key = await p.js('new URLSearchParams(location.search).get("k")');
+  await p.js(`${FIND_JS} true;`);
+  const select = async (phrase) => {
+    await p.js(`(() => { const r = __find(${JSON.stringify(phrase)}); const s = getSelection(); s.removeAllRanges(); s.addRange(r); })()`);
+    await p.wait(`!document.querySelector('.menu').hidden`);
+    await sleep(200);
+  };
+  await select('A white page is mostly lit pixels');
+  await p.js(`document.querySelector('.menu .swatch-coral').click()`);
+  await sleep(300);
+  await select('where its structure is known');
+  shots.marks = await p.shot();
+
+  p = await open(`/read?k=${encodeURIComponent(key)}`);
+  await p.wait(page);
+  await p.js(`document.getElementById('more').click()`);
+  await sleep(300);
+  await p.js(`[...document.querySelectorAll('.sheet-row')].find((b) => b.textContent.includes('night PDF')).click()`);
+  await sleep(300);
+  await p.js(`document.querySelector('.sheet-primary').click()`);
+  await p.wait(`/Save ·/.test(document.querySelector('.sheet-primary').textContent)`, 120000);
+  shots.pdf = await p.shot();
+
+  // The PC away: nothing reaches it, and the phone reads from what it kept.
+  ses.webRequest.onBeforeRequest({ urls: [`${base}/api/*`] }, (_d, cb) => cb({ cancel: true }));
+  p = await open('/');
+  await p.wait(`/away/.test(document.getElementById('status').textContent)`);
+  shots.away = await p.shot();
+
+  phone.stop();
+  return shots;
+}
+
+function phones(t, shots) {
+  const W = 248;
+  const BAR = Math.round((47 / 390) * W);
+  const H = Math.round((W * PHONE_H) / PHONE_W);
+  const status = `<div style="height:${BAR}px;display:flex;align-items:center;justify-content:space-between;padding:0 22px 0 26px;
+      background:#0C0A09;color:#F4EEE6;font-size:12px;font-weight:600">
+      <span>23:41</span>
+      <span style="display:flex;gap:4px;align-items:center">
+        <i style="width:15px;height:8px;border-radius:2px;background:#F4EEE6;opacity:0.9"></i></span></div>`;
+  const phone = (png, caption) => `<div style="display:flex;flex-direction:column;align-items:center;gap:18px">
+    <div style="padding:8px;border-radius:42px;background:#0B0A09;box-shadow:0 0 0 1.5px ${t.line},0 30px 60px -20px rgba(0,0,0,0.55),0 10px 24px -12px rgba(0,0,0,0.4)">
+      <div style="position:relative;width:${W}px;height:${BAR + H}px;border-radius:34px;overflow:hidden;background:#0C0A09">
+        ${status}
+        <img src="data:image/png;base64,${png}" style="display:block;width:${W}px;height:${H}px">
+        <div style="position:absolute;top:9px;left:50%;transform:translateX(-50%);width:72px;height:21px;border-radius:11px;background:#000"></div>
+      </div>
+    </div>
+    <div style="font-size:18px;color:${t.muted}">${caption}</div></div>`;
+  return page(t, 1280, 700, `<div class="frame" style="display:flex;justify-content:center;align-items:center;gap:30px">
+    <div style="position:absolute;left:-120px;top:-160px;width:760px;height:760px;border-radius:50%;
+      background:radial-gradient(circle, rgba(255,45,45,0.14), rgba(255,45,45,0) 62%)"></div>
+    ${phone(shots.shelf, 'Your shelf, from the PC')}
+    ${phone(shots.marks, 'Night pages, marked by touch')}
+    ${phone(shots.pdf, 'Night PDFs for any app')}
+    ${phone(shots.away, 'PC off, still reading')}
+  </div>`);
+}
+
 app.disableHardwareAcceleration();
 
 // Every picture, or only those named: `npm run readme-art -- listen marks`.
@@ -663,7 +824,9 @@ app.whenReady().then(async () => {
     fs.writeFileSync(night, await readmePdf({ from: '\n## Reading at night', until: '\n## Listening' }));
     inUse = await readerInUse(night);
   }
+  const phoneShot = wanted('phone') ? await phoneShots() : null;
   for (const [name, t] of Object.entries(THEMES)) {
+    if (wanted('phone')) fs.writeFileSync(path.join(out, `phone-${name}.png`), await rasterize(phones(t, phoneShot), 1280, 700));
     if (wanted('hero')) fs.writeFileSync(path.join(out, `hero-${name}.png`), await rasterize(hero(t), 1280, 520));
     if (wanted('moods')) fs.writeFileSync(path.join(out, `moods-${name}.png`), await rasterize(moods(t), 1280, 420));
     if (wanted('window')) fs.writeFileSync(path.join(out, `window-${name}.png`), await rasterize(windows(t, await windowShots(name)), 1280, 640));
