@@ -26,6 +26,7 @@ export const KINDS = {
 const newId = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 export function createMarks({ api, container, getText, menu, notice, actions }) {
+  const listen = actions.canListen !== false;
   let marks = [];
   let text = null;
   let saveTimer = null;
@@ -192,7 +193,7 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
   function openFor(spans, rect) {
     const quote = selectionText(spans);
     const where = text.label(spans[0].b);
-    menu.open(rect, [
+    menu.open(rect, { selection: true }, [
       { row: [
         // Lit where the whole selection already has it: choosing it again takes it off.
         ...['coral', 'amber', 'wine'].map((kind) => ({ swatch: kind, on: coveredAll(kind, spans), title: coveredAll(kind, spans) ? `Remove ${KINDS[kind].label.toLowerCase()}` : `Highlight ${KINDS[kind].label.toLowerCase()}`, run: () => { apply(kind, spans, quoteOf); clear(); } })),
@@ -201,8 +202,10 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
         { icon: 'i-strike', on: coveredAll('strike', spans), title: coveredAll('strike', spans) ? 'Remove strike-through' : 'Strike through', run: () => { apply('strike', spans, quoteOf); clear(); } },
         { icon: 'i-note', title: 'Note', run: () => noteFor(spans, rect) },
       ] },
-      { icon: 'i-speak', label: 'Speak', hint: 'the selection', run: () => { actions.speak(spans); clear(); } },
-      { icon: 'i-listen', label: 'Read from here', run: () => { actions.readFrom(spans[0]); clear(); } },
+      ...(listen ? [
+        { icon: 'i-speak', label: 'Speak', hint: 'the selection', run: () => { actions.speak(spans); clear(); } },
+        { icon: 'i-listen', label: 'Read from here', run: () => { actions.readFrom(spans[0]); clear(); } },
+      ] : []),
       { icon: 'i-copy', label: 'Copy', run: () => { copy(quote); clear(); } },
       { icon: 'i-quote', label: 'Copy with page', hint: where, run: () => { copy(`“${quote}” (${actions.title()}, ${where})`); clear(); } },
       { icon: 'i-find', label: 'Find in document', run: () => { actions.find(quote.slice(0, 120)); clear(); } },
@@ -215,7 +218,7 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
   function openForMark(m, rect) {
     const span = { b: m.b, s: m.s, e: m.e };
     const quote = m.text || quoteOf(span);
-    menu.open(rect, [
+    menu.open(rect, {}, [
       ...(m.note ? [{ note: m.note }] : []),
       { row: [
         // The mark's own colour again takes it off; another colour replaces it.
@@ -232,8 +235,10 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
         { icon: 'i-strike', on: coveredAll('strike', [span]), title: coveredAll('strike', [span]) ? 'Remove strike-through' : 'Strike through', run: () => apply('strike', [span], quoteOf) },
         { icon: 'i-note', on: !!m.note, title: m.note ? 'Edit note' : 'Note', run: () => noteFor([span], rect, m) },
       ] },
-      { icon: 'i-speak', label: 'Speak', run: () => actions.speak([span]) },
-      { icon: 'i-listen', label: 'Read from here', run: () => actions.readFrom(span) },
+      ...(listen ? [
+        { icon: 'i-speak', label: 'Speak', run: () => actions.speak([span]) },
+        { icon: 'i-listen', label: 'Read from here', run: () => actions.readFrom(span) },
+      ] : []),
       { icon: 'i-copy', label: 'Copy', run: () => copy(quote) },
       { icon: 'i-quote', label: 'Copy with page', hint: text.label(m.b), run: () => copy(`“${quote}” (${actions.title()}, ${text.label(m.b)})`) },
       { icon: 'i-erase', label: 'Remove', run: () => remove(m.id) },
@@ -263,7 +268,22 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
   }
 
   function copy(value) {
-    navigator.clipboard.writeText(value).then(() => notice('Copied'), () => notice('Could not copy'));
+    // The clipboard API needs a secure page; a phone on the plain connection
+    // copies the old way.
+    const fallback = () => {
+      const area = document.createElement('textarea');
+      area.value = value;
+      area.setAttribute('readonly', '');
+      area.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+      document.body.append(area);
+      area.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      area.remove();
+      notice(ok ? 'Copied' : 'Could not copy');
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(value).then(() => notice('Copied'), fallback);
+    else fallback();
   }
 
   function clear() {
@@ -273,9 +293,23 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
 
   // --- finding what was clicked or selected -----------------------------------------------
 
+  // Where a point falls in the text: caretPositionFromPoint, or Safari's older
+  // caretRangeFromPoint.
+  function caretAt(x, y) {
+    if (document.caretPositionFromPoint) {
+      const pos = document.caretPositionFromPoint(x, y);
+      return pos ? { node: pos.offsetNode, offset: pos.offset } : null;
+    }
+    if (document.caretRangeFromPoint) {
+      const r = document.caretRangeFromPoint(x, y);
+      return r ? { node: r.startContainer, offset: r.startOffset } : null;
+    }
+    return null;
+  }
+
   function markAt(x, y) {
-    const pos = document.caretPositionFromPoint ? document.caretPositionFromPoint(x, y) : null;
-    const node = pos ? pos.offsetNode : null;
+    const pos = caretAt(x, y);
+    const node = pos ? pos.node : null;
     const block = node && text.blockAt(node);
     if (!block) return null;
     const o = offsetOf(block.root, node, pos.offset);
@@ -290,7 +324,9 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
   }
 
   let downAt = null;
+  let touch = matchMedia('(pointer: coarse)').matches;
   container.addEventListener('pointerdown', (event) => {
+    touch = event.pointerType === 'touch';
     if (event.button !== 0) return;
     downAt = { x: event.clientX, y: event.clientY };
   });
@@ -302,6 +338,7 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
     setTimeout(() => {
       const sel = window.getSelection();
       const spans = selectionSpans(text, sel);
+      if (spans.length && touch) return;
       if (spans.length) {
         const rects = sel.getRangeAt(0).getClientRects();
         openFor(spans, rects[rects.length - 1] || sel.getRangeAt(0).getBoundingClientRect());
@@ -312,6 +349,24 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
       if (m) openForMark(m, new DOMRect(event.clientX, event.clientY, 1, 1));
     }, 10);
   });
+  // With a finger, a selection is made and adjusted with its handles, and no
+  // pointer lifts at the end: the menu follows the selection once it rests, and
+  // goes when the selection does.
+  let restTimer = null;
+  document.addEventListener('selectionchange', () => {
+    if (!touch || !text) return;
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => {
+      if (menu.editing) return;
+      const sel = window.getSelection();
+      const spans = selectionSpans(text, sel);
+      if (spans.length) {
+        const rects = sel.getRangeAt(0).getClientRects();
+        openFor(spans, rects[rects.length - 1] || sel.getRangeAt(0).getBoundingClientRect());
+      } else if (menu.isOpen && menu.forSelection) menu.close();
+    }, 450);
+  });
+
   // A right-click on a selection opens the same menu (an image's own choice
   // still comes when nothing is selected).
   container.addEventListener('contextmenu', (event) => {

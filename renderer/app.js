@@ -101,6 +101,18 @@ const el = {
   readerDefaultSub: $('reader-default-sub'),
   readingFoot: $('reading-foot'),
   forgetAll: $('forget-all'),
+  find: $('find'),
+  findInput: $('find-input'),
+  findClear: $('find-clear'),
+  findResults: $('find-results'),
+  findNote: $('find-note'),
+  phoneOn: $('phone-on'),
+  phoneSub: $('phone-sub'),
+  phonePair: $('phone-pair'),
+  phoneQr: $('phone-qr'),
+  phoneAddress: $('phone-address'),
+  phoneCode: $('phone-code'),
+  phoneDevices: $('phone-devices'),
 };
 
 let state = null;
@@ -555,10 +567,100 @@ function renderReading() {
       ? 'PDFs you open anywhere come here'
       : reader.mac ? 'PDFs from Finder open here' : 'Pick it in Windows Settings';
   // The empty shelf says how to fill it already.
-  const kept = `Kept on this ${MAC ? 'Mac' : 'PC'} only.`;
+  const phones = state.reading.phone && state.reading.phone.on && state.reading.phone.devices.length;
+  const kept = phones ? `Kept on this ${MAC ? 'Mac' : 'PC'} and your paired ${phones === 1 ? 'phone' : 'phones'}.` : `Kept on this ${MAC ? 'Mac' : 'PC'} only.`;
   el.readingFoot.textContent = shelf.length ? `Drop a PDF, a book or a link anywhere here. ${kept}` : kept;
   el.forgetAll.hidden = !shelf.length;
+  renderPhone(state.reading.phone);
 }
+
+// --- reading on a phone -------------------------------------------------------
+
+// When a phone was last here, the way you would say it.
+function seen(device) {
+  if (device.now) return 'reading now';
+  const minutes = Math.round((Date.now() - device.seen) / 60000);
+  if (minutes < 60) return `seen ${minutes} min ago`;
+  return `seen ${whenRead(device.seen)}`;
+}
+
+let qrShown = null;
+function renderPhone(phone) {
+  if (!phone) return;
+  el.phoneOn.checked = phone.on;
+  el.phoneSub.textContent = phone.error
+    ? phone.error
+    : phone.on && !phone.address
+      ? 'Waiting for a network'
+      : 'Over your Wi-Fi, and offline once set up';
+  el.phonePair.hidden = !(phone.running && phone.qr);
+  if (phone.qr && phone.qr !== qrShown) {
+    qrShown = phone.qr;
+    el.phoneQr.innerHTML = phone.qr;
+  }
+  el.phoneAddress.textContent = phone.address || '';
+  el.phoneCode.textContent = phone.code ? `${phone.code.slice(0, 3)} ${phone.code.slice(3)}` : '';
+  el.phoneDevices.replaceChildren(...(phone.running ? phone.devices : []).map((device) => {
+    const row = document.createElement('div');
+    row.className = 'list-row device-row';
+    row.innerHTML = '<svg class="icon kind" aria-hidden="true"><use href="#i-phone" /></svg><span class="list-text"><span></span><span class="sub"></span></span><button class="button-quiet" type="button">Forget</button>';
+    row.querySelector('.list-text span').textContent = device.name;
+    row.querySelector('.sub').textContent = seen(device);
+    row.querySelector('button').addEventListener('click', () => api.phone.forget(device.id));
+    return row;
+  }));
+}
+
+el.phoneOn.addEventListener('change', () => api.phone.set(el.phoneOn.checked));
+// The code changes every ten minutes, and a phone shows up as it pairs: while
+// the tab is open, ask now and then.
+setInterval(() => {
+  if (activePanel === 'reading' && state && state.reading.phone && state.reading.phone.running && !document.hidden) api.phone.refresh();
+}, 15000);
+
+// --- archive.org --------------------------------------------------------------
+
+function resultRow(r) {
+  const row = document.createElement('div');
+  row.className = 'list-row shelf-row';
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'shelf-open';
+  open.innerHTML = `<svg class="icon kind" aria-hidden="true"><use href="${r.pdf ? '#i-page' : '#i-book'}" /></svg><span class="list-text"><span></span><span class="sub"></span></span>`;
+  open.querySelector('.list-text span').textContent = r.title;
+  const sub = open.querySelector('.sub');
+  sub.textContent = [r.author, r.year, r.pdf && r.epub ? 'PDF, EPUB' : r.pdf ? 'PDF' : 'EPUB'].filter(Boolean).join(' · ');
+  open.addEventListener('click', async () => {
+    sub.textContent = 'Fetching…';
+    const said = await api.archive.open(r.id, r.pdf ? 'pdf' : 'epub');
+    sub.textContent = said && said.error ? said.error : [r.author, r.year].filter(Boolean).join(' · ');
+  });
+  row.append(open);
+  return row;
+}
+
+el.find.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const q = el.findInput.value.trim();
+  if (!q) return;
+  el.findNote.hidden = false;
+  el.findNote.textContent = 'Looking on archive.org…';
+  el.findResults.hidden = true;
+  const said = await api.archive.search(q);
+  if (said.error) {
+    el.findNote.textContent = said.error;
+    return;
+  }
+  el.findResults.replaceChildren(...said.results.slice(0, 12).map(resultRow));
+  el.findResults.hidden = !said.results.length;
+  el.findNote.textContent = said.results.length ? 'Free texts from the Internet Archive. A click opens it in the reader.' : 'Nothing free to read under that name.';
+  el.findClear.hidden = false;
+});
+el.findClear.addEventListener('click', () => {
+  el.findInput.value = '';
+  el.findResults.hidden = el.findNote.hidden = el.findClear.hidden = true;
+  el.findInput.focus();
+});
 
 // --- settings ---------------------------------------------------------------
 

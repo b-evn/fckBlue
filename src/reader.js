@@ -472,9 +472,13 @@ function openAny(target) {
 // another app gets a copy in Downloads: the same bytes already there are reused,
 // otherwise the name gets a number, the way browsers do it.
 function keepInDownloads(file) {
+  return saveToDownloads(fs.readFileSync(file), path.basename(file)) || { file, saved: false };
+}
+
+// Bytes into Downloads under this name, or the same bytes already there.
+function saveToDownloads(bytes, fileName) {
   const dir = app.getPath('downloads');
-  const bytes = fs.readFileSync(file);
-  const { name, ext } = path.parse(file);
+  const { name, ext } = path.parse(fileName);
   for (let n = 1; n < 1000; n++) {
     const candidate = path.join(dir, n === 1 ? `${name}${ext}` : `${name} (${n})${ext}`);
     if (!fs.existsSync(candidate)) {
@@ -483,7 +487,7 @@ function keepInDownloads(file) {
     }
     if (fs.statSync(candidate).size === bytes.length && fs.readFileSync(candidate).equals(bytes)) return { file: candidate, saved: false };
   }
-  return { file, saved: false };
+  return null;
 }
 
 const defaults = require('./reader-default');
@@ -526,6 +530,60 @@ function entryFor(event) {
   return windows.get(event.sender.id);
 }
 
+// --- what a reader did, from a window here or a phone ------------------------------
+//
+// A phone can read offline and say so later, so each change carries when it was
+// made, and an older one never overwrites a newer one from the other side.
+
+const memoOf = (known) => ({
+  key: known.key,
+  place: known.place || null,
+  placeAt: known.placeAt || known.at || 0,
+  images: known.images || {},
+  marks: Array.isArray(known.marks) ? known.marks : [],
+  marksAt: known.marksAt || 0,
+  speed: memory.speed,
+});
+
+const stamp = (at) => {
+  const n = Number(at);
+  return Number.isFinite(n) && n > 0 && n <= Date.now() + 60000 ? n : Date.now();
+};
+
+function notePlace(key, { place, page, part, unit, section, at } = {}) {
+  if (typeof key !== 'string' || typeof place !== 'string' || place.length > 200) return;
+  const when = stamp(at);
+  const known = remembered(key);
+  if ((known.placeAt || 0) > when) return;
+  remember(key, {
+    place,
+    page: Number.isInteger(page) ? page : null,
+    part: typeof part === 'number' ? Math.min(1, Math.max(0, part)) : null,
+    unit: unit === 'ch.' ? 'ch.' : 'p.',
+    section: clip(section, 120),
+    placeAt: when,
+    at: Math.max(known.at || 0, when),
+  });
+}
+
+function noteImage(key, id, kind) {
+  if (typeof key !== 'string' || typeof id !== 'string' || id.length > 64) return;
+  const images = { ...remembered(key).images };
+  if (kind === 'photo' || kind === 'doc') images[id] = kind;
+  else delete images[id];
+  remember(key, { images });
+}
+
+function noteMarks(key, marks, at) {
+  if (typeof key !== 'string' || !Array.isArray(marks)) return;
+  const when = stamp(at);
+  if ((remembered(key).marksAt || 0) > when) return;
+  const clean = marks.slice(0, MAX_MARKS).filter(validMark).map((m) => ({
+    id: m.id, b: m.b, s: m.s, e: m.e, kind: m.kind, text: clip(m.text, 400), ...(m.note ? { note: clip(m.note, 2000) } : {}), at: Number(m.at) || Date.now(),
+  }));
+  remember(key, { marks: clean, marksAt: when });
+}
+
 function registerIpc() {
   ipcMain.on('reader:ready', (event) => {
     const entry = entryFor(event);
@@ -537,43 +595,26 @@ function registerIpc() {
   ipcMain.handle('reader:identify', (event, info) => {
     const entry = entryFor(event);
     if (!entry || !info || (typeof info.id !== 'string' && typeof info.id !== 'number')) return { place: null, images: {}, marks: [], speed: memory.speed };
-    const known = identify(entry, info);
-    return { place: known.place || null, images: known.images || {}, marks: Array.isArray(known.marks) ? known.marks : [], speed: memory.speed };
+    return memoOf(identify(entry, info));
   });
 
   // Where you are, and how far through as a fraction, for Pip and the recent list.
-  ipcMain.on('reader:place', (event, { place, page, part, unit, section } = {}) => {
+  ipcMain.on('reader:place', (event, payload) => {
     const entry = entryFor(event);
-    if (!entry || !entry.key || typeof place !== 'string' || place.length > 200) return;
-    remember(entry.key, {
-      place,
-      page: Number.isInteger(page) ? page : null,
-      part: typeof part === 'number' ? Math.min(1, Math.max(0, part)) : null,
-      unit: unit === 'ch.' ? 'ch.' : 'p.',
-      section: clip(section, 120),
-      at: Date.now(),
-    });
+    if (entry && entry.key) notePlace(entry.key, payload);
   });
 
   // An image's treatment, chosen by right-click: 'photo', 'doc', or null to forget.
-  ipcMain.on('reader:image', (event, { id, kind }) => {
+  ipcMain.on('reader:image', (event, { id, kind } = {}) => {
     const entry = entryFor(event);
-    if (!entry || !entry.key || typeof id !== 'string' || id.length > 64) return;
-    const images = { ...remembered(entry.key).images };
-    if (kind === 'photo' || kind === 'doc') images[id] = kind;
-    else delete images[id];
-    remember(entry.key, { images });
+    if (entry && entry.key) noteImage(entry.key, id, kind);
   });
 
   // Marks you made: highlights in three colours, underlines, strike-throughs and
   // notes, each anchored to a page (or chapter) and characters in its text.
   ipcMain.on('reader:marks', (event, marks) => {
     const entry = entryFor(event);
-    if (!entry || !entry.key || !Array.isArray(marks)) return;
-    const clean = marks.slice(0, MAX_MARKS).filter(validMark).map((m) => ({
-      id: m.id, b: m.b, s: m.s, e: m.e, kind: m.kind, text: clip(m.text, 400), ...(m.note ? { note: clip(m.note, 2000) } : {}), at: Number(m.at) || Date.now(),
-    }));
-    remember(entry.key, { marks: clean });
+    if (entry && entry.key) noteMarks(entry.key, marks);
   });
 
   // --- reading aloud ---------------------------------------------------------------
@@ -666,6 +707,30 @@ function registerIpc() {
   });
 }
 
+// --- for the phone (see web/server.js) -----------------------------------------------
+
+// Where a remembered document can be read from: its file here, or its link.
+function sourceOf(key) {
+  const f = memory.files.find((x) => x.key === key);
+  if (!f) return null;
+  if (f.path && fs.existsSync(f.path)) return { file: f.path, fetched: false, source: f.source || null, kind: f.kind || null };
+  if (f.source) return { file: null, fetched: true, source: f.source, kind: f.kind || null };
+  return null;
+}
+
+// The phone has read a document and says what it is, as a window here would.
+function identifyFrom(entry, info) {
+  if (!info || (typeof info.id !== 'string' && typeof info.id !== 'number')) return null;
+  if (!entry.pathKey && entry.file && !entry.fetched) {
+    try {
+      entry.pathKey = keyFor(entry.file, fs.statSync(entry.file));
+    } catch {
+      /* gone since */
+    }
+  }
+  return memoOf(identify(entry, info));
+}
+
 function init(hooks) {
   getNight = hooks.getNight;
   voice.init({ logPath: path.join(app.getPath('userData'), 'omnivoice.log') });
@@ -684,4 +749,8 @@ module.exports = {
   makeReaderDefault: () => defaults.make(),
   // Main tells every reader when Night changes.
   setNight: (night) => sendAll('reader:night', night),
+  web: {
+    sourceOf, identifyFrom, notePlace, noteImage, noteMarks, readDoc, kindOf, saveToDownloads,
+    fetchLink: fetchPdf, MAX_BYTES, speed: () => memory.speed,
+  },
 };

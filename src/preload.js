@@ -28,4 +28,13 @@ contextBridge.exposeInMainWorld('fckBlue', {
     setInk: (ink) => ipcRenderer.send('reading:ink', ink),
     makeDefault: () => ipcRenderer.invoke('reading:default'),
   },
+  phone: {
+    set: (on) => ipcRenderer.send('phone:set', on),
+    forget: (id) => ipcRenderer.send('phone:forget', id),
+    refresh: () => ipcRenderer.invoke('phone:refresh'),
+  },
+  archive: {
+    search: (q) => ipcRenderer.invoke('archive:search', q),
+    open: (id, want) => ipcRenderer.invoke('archive:open', { id, want }),
+  },
 });

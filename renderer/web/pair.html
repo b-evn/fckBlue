@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://__SECURE__; manifest-src 'self';" />
+  <!-- head -->
+  <meta name="fckblue-secure" content="__SECURE__" />
+  <meta name="fckblue-pc" content="__PC__" />
+  <title>fckBlue on your phone</title>
+  <link rel="stylesheet" href="/renderer/web/web.css" />
+</head>
+<body class="night" data-ink="ember">
+  <main class="view pairing">
+    <div class="pairing-box">
+      <svg class="pip-big" viewBox="0 0 100 92" data-phase="early" aria-hidden="true">
+        <defs>
+          <linearGradient id="np-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2E2823" stop-opacity="0.92" /><stop offset="1" stop-color="#120E0B" stop-opacity="0.95" /></linearGradient>
+          <radialGradient id="np-lantern" cx="0.5" cy="0.85" r="0.75"><stop offset="0" stop-color="#EC7458" stop-opacity="0.95" /><stop offset="0.55" stop-color="#EC7458" stop-opacity="0.35" /><stop offset="1" stop-color="#EC7458" stop-opacity="0" /></radialGradient>
+          <clipPath id="np-clip"><rect x="8" y="8" width="84" height="76" rx="30" /></clipPath>
+        </defs>
+        <rect x="8" y="8" width="84" height="76" rx="30" fill="url(#np-fill)" />
+        <g clip-path="url(#np-clip)"><ellipse cx="50" cy="84" rx="46" ry="30" fill="url(#np-lantern)" /></g>
+        <rect x="8.75" y="8.75" width="82.5" height="74.5" rx="29.5" fill="none" stroke="#EC7458" stroke-opacity="0.5" stroke-width="1.5" />
+        <g fill="#FFE9DA"><rect x="35" y="36" width="9" height="19" rx="4.5" /><rect x="56" y="36" width="9" height="19" rx="4.5" /></g>
+      </svg>
+      <h1>Read with the PC off</h1>
+      <p>Three steps, once. After them this phone keeps what you read, and the PC catches up when you are home. Nothing leaves your Wi-Fi.</p>
+
+      <ol class="steps">
+        <li id="step-get">
+          <b>Get fckBlue's certificate</b>
+          <span id="get-text">It lets this phone talk to <span class="path" id="pc-name"></span> privately. It only works for this PC, never for any other site.</span>
+          <a class="primary" id="get" href="/fckBlue.mobileconfig">Get certificate</a>
+        </li>
+        <li id="step-trust">
+          <b id="trust-title">Install it, then trust it</b>
+          <span id="trust-text"></span>
+        </li>
+        <li id="step-open">
+          <b>Open fckBlue</b>
+          <span id="open-text">Waiting for the certificate to be trusted…</span>
+          <a class="quiet" id="open" href="#">Open fckBlue</a>
+        </li>
+      </ol>
+
+      <p class="small">Just looking? <a class="path" id="plain" href="/">Read with the PC on</a>, no certificate.</p>
+    </div>
+  </main>
+  <script type="module" src="/renderer/web/pair.js"></script>
+</body>
+</html>

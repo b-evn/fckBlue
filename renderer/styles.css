@@ -1075,3 +1075,34 @@ body[data-drop] .pip-body { animation: none; transform: translateY(-8px) scale(1
   *, *::before, *::after { animation: none !important; }
   :root { --fade: 0s; }
 }
+
+/* reading: archive.org and the phone ----------------------------------------- */
+
+.find {
+  display: flex; align-items: center; gap: 8px;
+  height: 34px; padding: 0 6px 0 11px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--raised); box-shadow: inset 0 1px 0 var(--sheen);
+  color: var(--faint);
+}
+.find:focus-within { border-color: var(--line-strong); }
+.find input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; outline: none; }
+.find input::placeholder { color: var(--faint); }
+.find input::-webkit-search-cancel-button { display: none; }
+.find-clear { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faint); cursor: pointer; }
+.find-clear .icon { --icon: 12; }
+.find-clear:hover { color: var(--text); }
+.find-clear[hidden], .results[hidden] { display: none; }
+
+.phone-pair { gap: 14px; cursor: default; }
+.phone-pair[hidden] { display: none; }
+.qr { flex: none; width: 112px; height: 112px; padding: 4px; border-radius: 8px; background: #F4EEE6; }
+.qr svg { display: block; width: 100%; height: 100%; fill: #161412; }
+.phone-how { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 500; }
+.phone-how .sub b { color: var(--muted); font-weight: 600; }
+.phone-code { font: 650 20px/1.1 var(--font-display); letter-spacing: 0.08em; font-variant-numeric: tabular-nums; color: var(--ink); }
+#phone-devices:empty { display: none; }
+#phone-devices { display: contents; }
+.device-row { cursor: default; }
+.device-row .list-text { flex: 1; min-width: 0; }
+.device-row { border-top: 1px solid var(--line); }

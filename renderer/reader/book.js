@@ -1,5 +1,6 @@
 // EPUB books in the Night Reader. An EPUB is zipped XHTML: main unzips it and
-// serves its files under book/<token>/, and this module reads the package (title,
+// serves its files under book/<token>/ (on a phone, the page unzips it itself
+// and hands over its files), and this module reads the package (title,
 // order of chapters, contents), then lays every chapter out as one continuous
 // column in the reader's own typography, written in the ink on the paper.
 //
@@ -40,12 +41,31 @@ function resolve(fromFile, href) {
   return { path: decodeURIComponent(url.pathname.slice(1)), frag: decodeURIComponent(url.hash.slice(1)) };
 }
 
-export async function openBook({ token, container, overrideFor }) {
+const IMAGE_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
+
+export async function openBook({ token, files = null, container, overrideFor }) {
   const base = `/book/${token}/`;
+  const decoder = new TextDecoder();
   const load = async (p) => {
+    if (files) {
+      const bytes = files.get(p);
+      if (!bytes) throw new Error(`The book is missing ${p}`);
+      return decoder.decode(bytes);
+    }
     const r = await fetch(base + p.split('/').map(encodeURIComponent).join('/'));
     if (!r.ok) throw new Error(`The book is missing ${p}`);
     return r.text();
+  };
+  // Where an image of the book is loaded from: served by main, or a blob of its bytes.
+  const blobs = new Map();
+  const srcOf = (file) => {
+    if (!files) return base + file.split('/').map(encodeURIComponent).join('/');
+    if (!blobs.has(file)) {
+      const bytes = files.get(file);
+      const type = IMAGE_TYPES[file.split('.').pop().toLowerCase()] || 'application/octet-stream';
+      blobs.set(file, bytes ? URL.createObjectURL(new Blob([bytes], { type })) : '');
+    }
+    return blobs.get(file);
   };
   const parse = (text, type = 'application/xml') => new DOMParser().parseFromString(text, type);
 
@@ -165,7 +185,7 @@ export async function openBook({ token, container, overrideFor }) {
     img.decoding = 'async';
     img.dataset.src = file;
     img.addEventListener('load', () => judge(img), { once: true });
-    img.src = base + file.split('/').map(encodeURIComponent).join('/');
+    img.src = srcOf(file);
     out.append(img);
   }
 

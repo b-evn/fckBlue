@@ -15,7 +15,13 @@ import { rangeFor } from './text.js';
 
 const SPEEDS = [0.85, 1, 1.15, 1.3, 1.5];
 
-export function createListening({ api, speech, container, el, notice, isNight }) {
+export function createListening({ api, speech, container, el, notice, isNight, enabled = true }) {
+  // Where there is no voice (a phone), nothing of it: no buttons, nothing that
+  // watches the pointer, which a touch screen would take for a hover menu.
+  if (!enabled) {
+    const none = () => {};
+    return { attach: async () => {}, decoratePage: none, redrawn: none, readFrom: none, speak: none, stop: none };
+  }
   let text = null;
   let names = {};
   let following = true;

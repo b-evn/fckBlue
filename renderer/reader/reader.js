@@ -37,7 +37,7 @@ const el = {
   listen: $('listen'), player: $('player'), playerStatus: $('player-status'), playPause: $('player-play'), back: $('player-back'),
   forward: $('player-forward'), speed: $('player-speed'), screenOff: $('player-screen-off'), follow: $('player-follow'), stop: $('player-stop'),
 };
-document.documentElement.dataset.platform = MAC ? 'mac' : 'win';
+document.documentElement.dataset.platform = WEB ? 'web' : MAC ? 'mac' : 'win';
 
 // Pip is drawn inline rather than through <use>, so its eyes can follow the
 // phase set on it.
@@ -142,7 +142,8 @@ const viewer = new PDFViewer({
   // Forms are drawn into the page, so they darken with it: no white HTML boxes.
   annotationMode: pdfjsLib.AnnotationMode.ENABLE,
   // Zoomed-in sharpness comes from pdf.js's detail canvases, which get the same pass.
-  maxCanvasPixels: 16 * 1024 * 1024,
+  // A phone has far less room for canvases than a PC.
+  maxCanvasPixels: (WEB ? 4 : 16) * 1024 * 1024,
   enableDetailCanvas: true,
   enableHWA: true,
   removePageBorders: true,
@@ -154,7 +155,7 @@ let doc = null;
 // --- marks and listening ------------------------------------------------------------
 
 const menu = createMenu();
-const listening = createListening({ api, speech: window.speech, container: el.container, el, notice: (t, ms) => showNotice(t, ms), isNight });
+const listening = createListening({ api, speech: window.speech, container: el.container, el, notice: (t, ms) => showNotice(t, ms), isNight, enabled: !WEB });
 const sheet = createSheet();
 const marks = createMarks({
   api,
@@ -170,6 +171,8 @@ const marks = createMarks({
       find('');
     },
     title: () => el.title.textContent,
+    // A phone has no voice of fckBlue's.
+    canListen: !WEB,
   },
 });
 
@@ -191,7 +194,8 @@ eventBus.on('updatetextlayermatches', ({ pageIndex }) => {
 });
 
 // Fit: the page as wide as reads comfortably, never wall to wall, with the desk
-// showing either side. It follows the window until you zoom by hand.
+// showing either side (a sliver of it on a phone). It follows the window until
+// you zoom by hand.
 const READING_WIDTH = 920;
 const DESK_MARGIN = 56;
 const CSS_PER_PT = 96 / 72;
@@ -203,7 +207,8 @@ function fit() {
     return;
   }
   fitting = true;
-  const room = Math.min(READING_WIDTH, el.container.clientWidth - 2 * DESK_MARGIN);
+  const margin = el.container.clientWidth < 600 ? 6 : DESK_MARGIN;
+  const room = Math.min(READING_WIDTH, el.container.clientWidth - 2 * margin);
   viewer.currentScale = Math.max(0.25, room / (pageWidthPt * CSS_PER_PT));
 }
 new ResizeObserver(() => { if (fitting && doc) fit(); }).observe(el.container);
@@ -222,7 +227,17 @@ eventBus.on('pagesinit', () => {
 
 eventBus.on('pagechanging', ({ pageNumber }) => {
   if (document.activeElement !== el.page) el.page.value = String(pageNumber);
+  showPageLine();
 });
+
+// Where you are, under the title, where the bar has no room for the page box.
+const pageLine = document.createElement('span');
+pageLine.className = 'page-line';
+el.title.after(pageLine);
+function showPageLine() {
+  if (book) pageLine.textContent = `ch. ${book.current()} / ${book.chapters}`;
+  else if (doc) pageLine.textContent = `p. ${viewer.currentPageNumber} / ${doc.numPages}`;
+}
 
 eventBus.on('scalechanging', ({ scale }) => {
   el.zoomValue.textContent = `${Math.round(scale * 100)}%`;
@@ -239,6 +254,7 @@ el.container.addEventListener('scroll', () => {
   // A book has no viewer to say where you are: the scroll does.
   if (book) {
     if (document.activeElement !== el.page) el.page.value = String(book.current());
+    showPageLine();
     markContents();
     clearTimeout(placeTimer);
     placeTimer = setTimeout(() => api.savePlace({ place: book.place(), page: book.current(), part: through(), unit: 'ch.', section: sectionNow() }), 600);
@@ -274,7 +290,7 @@ let book = null;
 async function openEpub(incoming) {
   document.body.classList.add('book-mode');
   try {
-    book = await openBook({ token: incoming.book, container: el.container, overrideFor: (id) => images[id] || null });
+    book = await openBook({ token: incoming.book, files: incoming.files, container: el.container, overrideFor: (id) => images[id] || null });
   } catch (err) {
     el.opening.classList.add('done');
     showNotice(`This book cannot be read: ${err.message}`, 0);
@@ -301,8 +317,10 @@ async function openEpub(incoming) {
   marks.load(memo.marks, text);
   listening.attach(text, { speed: memo.speed });
   el.opening.classList.add('done');
+  showPageLine();
   greet();
   window.__readerReady = true;
+  ready();
 }
 
 api.onDocument(async (incoming) => {
@@ -365,8 +383,20 @@ api.onDocument(async (incoming) => {
   const text = pdfText({ doc, viewer, container: el.container });
   marks.load(memo.marks, text);
   listening.attach(text, { speed: memo.speed });
+  showPageLine();
   window.__readerReady = true;
+  ready();
 });
+
+// Opened from archive.org's save arrow: straight to the night PDF.
+function ready() {
+  if (WEB && new URLSearchParams(location.search).get('then') === 'night') {
+    const url = new URL(location.href);
+    url.searchParams.delete('then');
+    history.replaceState(null, '', url);
+    openExport();
+  }
+}
 
 // --- contents ----------------------------------------------------------------------------
 
@@ -564,11 +594,11 @@ el.zoomIn.addEventListener('click', () => zoom(1.2));
 el.zoomOut.addEventListener('click', () => zoom(1 / 1.2));
 el.zoomValue.addEventListener('click', fit);
 el.zoomValue.title = 'Fit to a reading width';
-el.more.addEventListener('click', () => api.menu());
+el.more.addEventListener('click', () => (WEB ? openMore() : api.menu()));
 if (api.onExport) api.onExport(() => openExport());
 
 // On Windows the bar draws its own window controls; a Mac keeps its traffic lights.
-if (!MAC) {
+if (!MAC && !WEB) {
   $('window-controls').hidden = false;
   const maximize = $('win-maximize');
   $('win-minimize').addEventListener('click', () => api.windowControl('minimize'));
@@ -696,13 +726,135 @@ document.addEventListener('keydown', (event) => {
 
 // --- dropping more PDFs ---------------------------------------------------------------------
 
-document.addEventListener('dragover', (event) => event.preventDefault());
-document.addEventListener('drop', (event) => {
-  event.preventDefault();
-  for (const file of event.dataTransfer.files) api.openDropped(file);
-  const link = event.dataTransfer.getData('text/uri-list');
-  if (!event.dataTransfer.files.length && link) api.openLink(link.split('\n')[0].trim());
-});
+if (!WEB) {
+  document.addEventListener('dragover', (event) => event.preventDefault());
+  document.addEventListener('drop', (event) => {
+    event.preventDefault();
+    for (const file of event.dataTransfer.files) api.openDropped(file);
+    const link = event.dataTransfer.getData('text/uri-list');
+    if (!event.dataTransfer.files.length && link) api.openLink(link.split('\n')[0].trim());
+  });
+}
+
+// --- the phone: the shelf, the More sheet, fingers ------------------------------------------
+
+if (WEB) {
+  const shelf = h('a', { class: 'icon-button shelf-button', href: '/', 'aria-label': 'Shelf' }, icon('i-shelf'));
+  el.pip.before(shelf);
+}
+
+function openMore() {
+  const inks = h('div', { class: 'sheet-inks', role: 'radiogroup', 'aria-label': 'Ink' },
+    ...Object.keys(LOOKS).map((name) => h('button', {
+      type: 'button', role: 'radio', 'data-ink': name, 'aria-checked': String(name === ink),
+      onclick: () => {
+        if (name !== ink) {
+          setInk(name);
+          api.setInk(ink);
+          if (isNight()) darkener.refresh();
+        }
+        sheet.close();
+      },
+    }, h('i'), name[0].toUpperCase() + name.slice(1))));
+  const sizeValue = h('span', { class: 'sheet-size', text: el.zoomValue.textContent });
+  const step = (factor) => () => {
+    zoom(factor);
+    sizeValue.textContent = el.zoomValue.textContent;
+  };
+  const row = (iconId, label, hint, run) => h('button', { type: 'button', class: 'sheet-row', onclick: () => { sheet.close(); run(); } },
+    icon(iconId), h('span', { text: label }), hint ? h('small', { text: hint }) : null);
+  const current = contents.length ? currentIndex() : -1;
+  sheet.open('More', [
+    inks,
+    h('div', { class: 'sheet-list' },
+      contents.length ? row('i-contents', 'Contents', current >= 0 ? tidyTitle(contents[current].title).title : '', () => toggleContents(true)) : null,
+      row('i-find', 'Find in document', '', openFind),
+      h('div', { class: 'sheet-row sheet-zoom' }, icon('i-text'), h('span', { text: book ? 'Type size' : 'Page size' }),
+        h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Smaller', onclick: step(1 / 1.2) }, icon('i-zoom-out')),
+        sizeValue,
+        h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Larger', onclick: step(1.2) }, icon('i-zoom-in')),
+        h('button', { type: 'button', class: 'sheet-fit', onclick: () => { fit(); sizeValue.textContent = el.zoomValue.textContent; } }, 'Fit')),
+      doc ? row('i-save', 'Save as night PDF', ink[0].toUpperCase() + ink.slice(1), openExport) : null,
+      row('i-save', 'Save the original', '', () => {
+        const original = api.original();
+        if (original) api.saveFile(original.blob, original.name);
+      })),
+  ]);
+}
+
+// Pinch: the pages follow the fingers, and settle at the new size when they lift.
+// The page itself never zooms, so the bar stays put.
+{
+  let pinch = null;
+  const spread = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const target = () => (book ? book.article : el.viewer);
+  el.container.addEventListener('touchstart', (event) => {
+    if (event.touches.length !== 2 || (!doc && !book)) return;
+    const [a, b] = event.touches;
+    const r = target().getBoundingClientRect();
+    pinch = { start: spread(event.touches), scale: 1, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+    target().style.transformOrigin = `${pinch.x - r.left}px ${pinch.y - r.top}px`;
+  }, { passive: true });
+  el.container.addEventListener('touchmove', (event) => {
+    if (!pinch || event.touches.length !== 2) return;
+    event.preventDefault();
+    pinch.scale = Math.min(4, Math.max(0.3, spread(event.touches) / pinch.start));
+    target().style.transform = `scale(${pinch.scale})`;
+  }, { passive: false });
+  const end = (event) => {
+    if (!pinch || event.touches.length >= 2) return;
+    const { scale, x, y } = pinch;
+    pinch = null;
+    target().style.transform = '';
+    if (Math.abs(scale - 1) < 0.04) return;
+    if (book) zoom(scale);
+    else {
+      fitting = false;
+      const r = el.container.getBoundingClientRect();
+      viewer.updateScale({ scaleFactor: scale, origin: [x - r.left, y - r.top] });
+    }
+  };
+  el.container.addEventListener('touchend', end);
+  el.container.addEventListener('touchcancel', end);
+  // Safari's own page zoom.
+  for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, (event) => event.preventDefault());
+}
+
+// A long press on an image offers its choice, as a right-click does.
+{
+  let press = null;
+  el.container.addEventListener('touchstart', (event) => {
+    clearTimeout(press && press.timer);
+    if (event.touches.length !== 1 || !isNight()) return;
+    const t = event.touches[0];
+    press = { x: t.clientX, y: t.clientY, target: event.target };
+    press.timer = setTimeout(async () => {
+      const { x, y, target } = press;
+      let hit = null;
+      let page = null;
+      if (book) hit = book.imageAt(target);
+      else if (doc) {
+        const pageEl = target.closest && target.closest('.page');
+        if (pageEl) {
+          page = await doc.getPage(Number(pageEl.dataset.pageNumber));
+          const r = pageEl.getBoundingClientRect();
+          hit = darkener.imageAt(page, (x - r.left) / r.width, (y - r.top) / r.height);
+        }
+      }
+      if (hit) showChoice(x, y, hit, page);
+    }, 550);
+  }, { passive: true });
+  const cancel = (event) => {
+    if (!press) return;
+    const t = event.touches && event.touches[0];
+    if (t && Math.hypot(t.clientX - press.x, t.clientY - press.y) < 10) return;
+    clearTimeout(press.timer);
+    press = null;
+  };
+  el.container.addEventListener('touchmove', cancel, { passive: true });
+  el.container.addEventListener('touchend', () => { if (press) clearTimeout(press.timer); press = null; });
+  el.container.addEventListener('scroll', () => { if (press) clearTimeout(press.timer); press = null; }, { passive: true });
+}
 
 // --- a night PDF --------------------------------------------------------------------------------
 

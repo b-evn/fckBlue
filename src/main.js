@@ -12,6 +12,7 @@ const scheduler = require('./scheduler');
 const night = require('./night');
 const appearanceControl = require('./appearance');
 const reader = require('./reader');
+const phone = require('./web/server');
 const voice = require('./voice');
 const sun = require('./sun');
 const loginItem = require('./loginitem');
@@ -82,7 +83,7 @@ function pushState() {
     scheduleDim: timer ? timer.dim() : 1,
     appearance: { available: !!nightLook, status: nightLook ? nightLook.status() : 'off' },
     sun: sunState(),
-    reading: { shelf: reader.shelf(), ink: reader.ink(), inks: reader.INKS, default: reader.readerDefault() },
+    reading: { shelf: reader.shelf(), ink: reader.ink(), inks: reader.INKS, default: reader.readerDefault(), phone: phone.status() },
   };
   if (win && !win.isDestroyed()) win.webContents.send('state:changed', payload);
   return payload;
@@ -760,6 +761,29 @@ function registerIpc() {
     return said;
   });
 
+  // Reading on a phone: served from here over the home network (web/server.js).
+  ipcMain.on('phone:set', (_e, on) => phone.setOn(on === true));
+  ipcMain.on('phone:forget', (_e, id) => { if (typeof id === 'string') phone.forget(id); });
+  ipcMain.handle('phone:refresh', () => pushState());
+
+  // archive.org, from the Reading tab: a book found opens in the reader.
+  ipcMain.handle('archive:search', async (_e, q) => {
+    try {
+      return await phone.searchArchive(typeof q === 'string' ? q : '', 'any');
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+  ipcMain.handle('archive:open', async (_e, { id, want } = {}) => {
+    try {
+      const { url } = await phone.pickArchive(id, want);
+      await reader.openLink(url);
+      return { ok: true };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+
   ipcMain.on('window:hide', () => win && win.close());
   ipcMain.on('window:minimize', () => win && win.minimize());
   ipcMain.on('app:quit', () => app.quit());
@@ -820,6 +844,15 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     filter.init();
     registerIpc();
     reader.init({ getNight: nightState, onRecents: () => { syncTray(); pushState(); } });
+    phone.init(reader.web, {
+      label: () => os.hostname().split('.')[0],
+      nightWindow: () => store.get().schedule.night,
+      ink: () => reader.ink(),
+      setInk: (ink) => reader.setInk(ink),
+      shelf: () => reader.shelf(),
+      onChange: () => pushState(),
+      log: (message) => console.error(`f*ckBlue: ${message}`),
+    });
     // A launch that came to open a document (Finder's open-file before ready, or
     // a Windows "Open with" path in argv) shows the reader, not the main window.
     if (!hasCliArgs(process.argv)) pendingPdfs.push(...pdfArgs(process.argv.slice(1)));
@@ -907,6 +940,7 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
       // Like the colour: whatever fckBlue switched goes back when it quits.
       () => nightLook && nightLook.restoreSync(),
       () => reader.sweepTemp(),
+      () => phone.stop(),
       () => store.flush(),
       () => globalShortcut.unregisterAll(),
       () => filter.shutdown(),

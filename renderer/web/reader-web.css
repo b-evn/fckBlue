@@ -1,0 +1,135 @@
+/* The Night Reader as a web page, on a phone above all: the same pages and
+   bar, minus what a phone has no use for (the voice, window controls), with
+   room for thumbs and nothing under the notch or the home bar. A wide browser
+   window gets the bar much as the PC has it. */
+
+:root[data-platform="web"] {
+  --bar: calc(48px + env(safe-area-inset-top));
+}
+:root[data-platform="web"] body { font-size: 13px; }
+
+:root[data-platform="web"] .bar {
+  padding: env(safe-area-inset-top) calc(env(safe-area-inset-right) + 6px) 0 calc(env(safe-area-inset-left) + 6px);
+  gap: 8px;
+}
+:root[data-platform="web"] .bar-start { gap: 6px; }
+
+/* No voice and no windows of fckBlue's here. */
+:root[data-platform="web"] #listen,
+:root[data-platform="web"] #listen + .divider,
+:root[data-platform="web"] .player,
+:root[data-platform="web"] .para-listen,
+:root[data-platform="web"] .page-listen { display: none !important; }
+
+.shelf-button { color: var(--muted); text-decoration: none; }
+
+:root[data-platform="web"] #container {
+  touch-action: pan-x pan-y;
+  overscroll-behavior: contain;
+}
+:root[data-platform="web"] .canvasWrapper canvas,
+:root[data-platform="web"] .book img { -webkit-touch-callout: none; }
+:root[data-platform="web"] .pdfViewer { padding: 10px 0 calc(env(safe-area-inset-bottom) + 40px); }
+:root[data-platform="web"] .pdfViewer .page { margin-bottom: 10px; }
+/* Phones zoom into anything typed in under 16px. */
+:root[data-platform="web"] input { font-size: 16px; }
+
+/* A phone's bar: the shelf, Pip, the title with the page under it, Night and More. */
+@media (max-width: 640px) {
+  :root[data-platform="web"] .bar .pages,
+  :root[data-platform="web"] .bar .zoom,
+  :root[data-platform="web"] .bar .inks,
+  :root[data-platform="web"] .bar .divider,
+  :root[data-platform="web"] #find-toggle,
+  :root[data-platform="web"] #contents-toggle { display: none; }
+  :root[data-platform="web"] .title { flex-direction: column; align-items: flex-start; gap: 0; flex: 1; }
+  :root[data-platform="web"] .title b { max-width: 100%; }
+  :root[data-platform="web"] .title #file { display: none; }
+  :root[data-platform="web"] .page-line { display: block; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+  :root[data-platform="web"] .night-chip { height: 30px; padding: 0 10px 0 8px; }
+  :root[data-platform="web"] .icon-button { width: 36px; height: 36px; }
+
+  :root[data-platform="web"] .book {
+    width: calc(100% - 12px);
+    margin: 6px auto calc(env(safe-area-inset-bottom) + 40px);
+    padding: 26px 20px;
+  }
+  :root[data-platform="web"] .say { left: calc(env(safe-area-inset-left) + 8px); right: 8px; }
+
+  :root[data-platform="web"] .findbar { left: 8px; right: 8px; }
+  :root[data-platform="web"] .findbar input { flex: 1; width: auto; min-width: 0; }
+
+  :root[data-platform="web"] .contents { width: 100%; padding-bottom: env(safe-area-inset-bottom); }
+  :root[data-platform="web"] .contents-list button { min-height: 44px; font-size: 14px; }
+  :root[data-platform="web"] .contents-head { height: 50px; }
+  :root[data-platform="web"] .contents-head b { font-size: 15px; }
+}
+
+/* The selection menu on a touch screen: at the foot, like a keyboard's bar. */
+.menu.docked {
+  left: 10px; right: 10px; top: auto;
+  bottom: calc(var(--keyboard, 0px) + env(safe-area-inset-bottom) + 10px);
+  min-width: 0; max-width: 520px; margin: 0 auto;
+  padding: 10px;
+  border-radius: 18px;
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px;
+}
+.menu.docked[hidden] { display: none; }
+.menu.docked .menu-row, .menu.docked .menu-note, .menu.docked .menu-textarea, .menu.docked .menu-actions { grid-column: 1 / -1; }
+.menu.docked .menu-row { justify-content: space-between; padding: 0 0 8px; margin-bottom: 6px; }
+.menu.docked .menu-row button { width: 40px; height: 38px; }
+.menu.docked .menu-item {
+  flex-direction: column; gap: 4px; height: auto; padding: 8px 2px;
+  font-size: 11px; text-align: center; color: var(--muted);
+}
+.menu.docked .menu-item .icon { width: 18px; height: 18px; color: var(--text); }
+.menu.docked .menu-item small { display: none; }
+.menu.docked .menu-textarea { font-size: 16px; }
+
+/* The More sheet, and sheets on a phone: pulled up from the foot. */
+@media (pointer: coarse), (max-width: 640px) {
+  .sheet {
+    top: auto; left: 0; right: 0; bottom: 0;
+    width: auto; max-width: 640px; margin: 0 auto;
+    padding: 8px calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 20px) calc(env(safe-area-inset-left) + 16px);
+    border-width: 1px 0 0; border-radius: 22px 22px 0 0;
+    font-size: 14px;
+    animation: rise-in 260ms var(--ease);
+  }
+  .sheet .grab { display: block; width: 36px; height: 4px; margin: 0 auto 14px; border-radius: 4px; background: var(--line-strong); }
+  .sheet-primary { height: 48px; border-radius: 13px; }
+  .sheet-seg button { height: 36px; }
+}
+@keyframes rise-in { from { transform: translateY(24px); opacity: 0; } }
+
+.sheet-inks { display: flex; gap: 8px; margin-bottom: 14px; }
+.sheet-inks button {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 10px 0 8px; border: 0; border-radius: 12px;
+  background: var(--raised); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+}
+.sheet-inks i { width: 20px; height: 20px; border-radius: 50%; }
+.sheet-inks [data-ink="ember"] i { background: #EC7458; }
+.sheet-inks [data-ink="red"] i { background: #DE5242; }
+.sheet-inks [data-ink="amber"] i { background: #E8A868; }
+.sheet-inks [data-ink="sepia"] i { background: #DACEBE; }
+.sheet-inks [aria-checked="true"] { background: var(--raised-strong); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+
+.sheet-list { overflow: hidden; border-radius: 14px; background: var(--raised); }
+.sheet-row {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; min-height: 48px; padding: 0 14px;
+  border: 0; border-bottom: 1px solid var(--line);
+  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.sheet-row:last-child { border-bottom: 0; }
+.sheet-row:active { background: var(--raised-strong); }
+.sheet-row > .icon { color: var(--muted); }
+.sheet-row > span { flex: 1; }
+.sheet-row small { color: var(--faint); font-size: 12px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-zoom { cursor: default; }
+.sheet-zoom .icon-button { width: 36px; height: 36px; }
+.sheet-size { min-width: 46px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sheet-fit { height: 30px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+
+:root[data-platform="web"] .notice { bottom: calc(env(safe-area-inset-bottom) + 20px); max-width: calc(100% - 32px); white-space: normal; text-align: center; }

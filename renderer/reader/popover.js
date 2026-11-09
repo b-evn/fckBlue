@@ -1,6 +1,9 @@
 // The reader's own small menu, beside a selection or a click: rows of round
 // buttons (the highlight swatches, formats) and plain lines of actions. It goes
-// at Esc, at a click elsewhere, or once something in it is chosen.
+// at Esc, at a click elsewhere, or once something in it is chosen. On a touch
+// screen it sits at the foot of the screen instead, clear of the selection's
+// handles and of the system's own Copy menu, and above the keyboard while a
+// note is written.
 
 const svg = (id) => `<svg class="icon" aria-hidden="true"><use href="#${id}" /></svg>`;
 
@@ -14,10 +17,28 @@ export function createMenu() {
   function close() {
     box.hidden = true;
     box.replaceChildren();
+    forSelection = false;
   }
+
+  let forSelection = false;
+  const docked = () => matchMedia('(pointer: coarse)').matches;
+
+  // Above the on-screen keyboard, which covers the foot of the page.
+  function lift() {
+    const vv = window.visualViewport;
+    const covered = vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
+    box.style.setProperty('--keyboard', `${covered}px`);
+  }
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', lift);
 
   function place(rect) {
     box.hidden = false;
+    box.classList.toggle('docked', docked());
+    if (docked()) {
+      box.style.left = box.style.top = '';
+      lift();
+      return;
+    }
     const w = box.offsetWidth;
     const h = box.offsetHeight;
     let x = rect.right + 8;
@@ -34,8 +55,9 @@ export function createMenu() {
     item.run();
   }
 
-  function open(rect, items) {
+  function open(rect, opts, items) {
     box.replaceChildren();
+    forSelection = !!opts.selection;
     for (const item of items) {
       if (item.note) {
         const note = document.createElement('p');
@@ -126,5 +148,12 @@ export function createMenu() {
   }, true);
   document.getElementById('container').addEventListener('scroll', () => { if (!box.hidden && !box.querySelector('textarea')) close(); }, { passive: true });
 
-  return { open, editNote, close, get isOpen() { return !box.hidden; } };
+  return {
+    open,
+    editNote,
+    close,
+    get isOpen() { return !box.hidden; },
+    get editing() { return !box.hidden && !!box.querySelector('textarea'); },
+    get forSelection() { return forSelection; },
+  };
 }

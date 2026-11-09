@@ -173,6 +173,8 @@
     <symbol id="i-book" viewBox="0 0 16 16"><path d="M8 4.25C6.5 3.25 4.5 3 2.5 3.25v9c2-.25 4 0 5.5 1 1.5-1 3.5-1.25 5.5-1v-9c-2-.25-4 0-5.5 1ZM8 4.25v9" /></symbol>
     <symbol id="i-fetched" viewBox="0 0 16 16"><path d="M8 2.5v7.25M5.25 7 8 9.75 10.75 7M3 13h10" /></symbol>
     <!-- The sun just touching the horizon: Night starting at sunset. -->
+    <symbol id="i-find" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.25" /><path d="M10.25 10.25 13.5 13.5" /></symbol>
+    <symbol id="i-phone" viewBox="0 0 16 16"><rect x="4.25" y="1.75" width="7.5" height="12.5" rx="2" /><path d="M7 11.75h2" /></symbol>
     <symbol id="i-sunset" viewBox="0 0 16 16"><path d="M2 11.5h12M4.75 11.5a3.25 3.25 0 0 1 6.5 0M8 3.25v1.5M3.4 5.4l1.05 1.05M12.6 5.4l-1.05 1.05M4.5 13.75h7" /></symbol>
   </svg>
 
@@ -388,6 +390,40 @@
           <svg class="empty-pip" viewBox="10 50 380 340" aria-hidden="true"><use href="#pip-mono" /></svg>
           <p class="empty-title">Nothing read yet</p>
           <p class="empty-text">Drop a PDF, a book or a link here, or open one.</p>
+        </div>
+      </div>
+
+      <!-- archive.org: free books, searched by title or author. -->
+      <div class="group">
+        <form class="find" id="find" role="search">
+          <svg class="icon" aria-hidden="true"><use href="#i-find" /></svg>
+          <input id="find-input" type="search" placeholder="Find books on archive.org" aria-label="Find books on archive.org" autocomplete="off" />
+          <button class="find-clear" id="find-clear" type="button" aria-label="Clear" hidden><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg></button>
+        </form>
+        <div class="list results" id="find-results" hidden></div>
+        <p class="footnote" id="find-note" hidden></p>
+      </div>
+
+      <!-- The reader on a phone, served from here over the home network. -->
+      <div class="group">
+        <h2 class="group-title">On your phone</h2>
+        <div class="list">
+          <label class="list-row">
+            <span class="list-text"><span>Read on your phone</span><span class="sub" id="phone-sub">Over your Wi-Fi, and offline once set up</span></span>
+            <span class="switch">
+              <input type="checkbox" id="phone-on" />
+              <span class="switch-track"><span class="switch-thumb"></span></span>
+            </span>
+          </label>
+          <div class="list-row phone-pair" id="phone-pair" hidden>
+            <span class="qr" id="phone-qr" aria-label="QR code to pair a phone"></span>
+            <span class="phone-how">
+              <span>Point the phone's camera here.</span>
+              <span class="sub">Or open <b id="phone-address"></b> and type</span>
+              <span class="phone-code" id="phone-code"></span>
+            </span>
+          </div>
+          <div id="phone-devices"></div>
         </div>
       </div>
 

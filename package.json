@@ -14,13 +14,15 @@
     "dist": "electron-builder --win",
     "predist:mac": "node tools/clean-dist.js && npm run icons",
     "dist:mac": "electron-builder --mac",
-    "test": "node tools/test-schedule.js && node tools/test-brightkeys.js && node tools/test-night.js && node tools/test-appearance.js && node --no-warnings tools/test-classifier.mjs && node --no-warnings tools/test-titles.mjs && node --no-warnings tools/test-speech.mjs && electron tools/test-reader.js",
-    "test:listen": "electron tools/test-listen.js"
+    "test": "node tools/test-schedule.js && node tools/test-brightkeys.js && node tools/test-night.js && node tools/test-appearance.js && node --no-warnings tools/test-classifier.mjs && node --no-warnings tools/test-titles.mjs && node --no-warnings tools/test-speech.mjs && node --no-warnings tools/test-web.mjs && electron tools/test-reader.js && electron tools/test-web-server.js",
+    "test:listen": "electron tools/test-listen.js",
+    "web": "electron tools/serve-web.js"
   },
   "dependencies": {
     "fflate": "0.8.3",
     "koffi": "^3.3.0",
-    "pdfjs-dist": "6.4.299"
+    "pdfjs-dist": "6.4.299",
+    "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
     "electron": "^44.0.1",
