@@ -4,9 +4,10 @@
 // Windows refuses any ramp below half. DDC/CI sets the backlight itself, in the
 // monitor, so it has no such floor and holds through boot, sign-in and quitting.
 //
-// Each command takes tens of milliseconds on the I2C bus, so these run on koffi's
-// worker threads, and callers must not issue two at once. The monitor may save
-// each write to its own storage, so write on a change, never on a timer.
+// Each command takes tens of milliseconds on the I2C bus (about 60 ms a read and
+// 55 ms a write here), so these run on koffi's worker threads, and callers must
+// not issue two at once. The monitor may save each write to its own storage, so
+// write on a change, never on a timer.
 
 const koffi = require('koffi');
 const { promisify } = require('util');
@@ -17,6 +18,23 @@ const PHYSICAL_MONITOR_SIZE = 264; // a HANDLE and 128 WCHARs
 const WRITE_PAUSE_MS = 50;
 
 let api = null;
+// When each monitor may hear its next command. The quiet after a write is owed to
+// that monitor alone, so it is waited out before its next command instead of
+// holding up the write to the monitor beside it.
+const quietUntil = new Map();
+
+const keyOf = (hmonitor) => {
+  try {
+    return String(koffi.address(hmonitor));
+  } catch {
+    return hmonitor;
+  }
+};
+
+async function waitQuiet(hmonitor) {
+  const wait = (quietUntil.get(keyOf(hmonitor)) || 0) - Date.now();
+  if (wait > 0) await new Promise((resolve) => { setTimeout(resolve, wait); });
+}
 
 function load() {
   if (api) return api;
@@ -53,6 +71,7 @@ async function withMonitors(hmonitor, fn) {
 // off in its menu, or simply asleep.
 async function read(hmonitor) {
   try {
+    await waitQuiet(hmonitor);
     return await withMonitors(hmonitor, async ([handle]) => {
       const current = [0];
       const max = [0];
@@ -66,12 +85,13 @@ async function read(hmonitor) {
 
 async function write(hmonitor, value) {
   try {
+    await waitQuiet(hmonitor);
     const ok = await withMonitors(hmonitor, async (handles) => {
       let all = true;
       for (const handle of handles) all = (await load().set(handle, VCP_BRIGHTNESS, value)) && all;
       return all;
     });
-    await new Promise((resolve) => { setTimeout(resolve, WRITE_PAUSE_MS); });
+    quietUntil.set(keyOf(hmonitor), Date.now() + WRITE_PAUSE_MS);
     return ok === true;
   } catch {
     return false;

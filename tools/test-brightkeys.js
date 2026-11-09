@@ -1,5 +1,5 @@
-// The brightness keys: steps, ends, the nudge on top of the schedule, and one
-// monitor write per burst. Run with: node tools/test-brightkeys.js
+// The brightness keys: steps, ends, the nudge on top of the schedule, a monitor
+// write on every press and one readback per burst. Run with: node tools/test-brightkeys.js
 const { create, stepLevel, levelOf } = require('../src/brightkeys');
 const { create: createSchedule } = require('../src/scheduler');
 
@@ -37,7 +37,7 @@ function rig({ scheduleOn = true, dim = 0.4, brightness = {} } = {}) {
     { key: 'L', x: 0, width: 1920, height: 1080, primary: true, backlight: true },
     { key: 'R', x: 1920, width: 1920, height: 1080, primary: false, backlight: true },
   ];
-  const calls = { apply: 0, sync: 0, shown: [], written: [] };
+  const calls = { apply: 0, sync: 0, pushed: [], order: [], shown: [], written: [] };
   let cursor = { x: 100, y: 100 };
   const screen = {
     getCursorScreenPoint: () => cursor,
@@ -52,7 +52,8 @@ function rig({ scheduleOn = true, dim = 0.4, brightness = {} } = {}) {
     min: 0.2,
     floorOf: (d) => (d.backlight === false ? 0.5 : 0.2),
     save: (patch) => { config.brightness = { ...config.brightness, ...patch }; },
-    apply: () => { calls.apply++; },
+    apply: () => { calls.apply++; calls.order.push('apply'); },
+    push: (d) => { calls.pushed.push(d.key); calls.order.push('push'); },
     sync: async () => { calls.sync++; return true; },
     osd: { show: (s) => calls.shown.push(s), written: (r) => calls.written.push(r) },
   });
@@ -72,14 +73,17 @@ function rig({ scheduleOn = true, dim = 0.4, brightness = {} } = {}) {
     check(calls.shown.length === 2 && calls.shown[0].screens === 2, 'every press shows Pip, with both screens');
   }
 
-  // A burst of presses writes the monitors once, after the keys go quiet.
+  // Every press goes to the monitors at once; one readback follows the burst.
   {
-    const { keys, calls } = rig();
+    const { keys, calls, moveTo } = rig();
+    moveTo(2500);
     for (let i = 0; i < 6; i++) keys.step(1);
     check(calls.apply === 6, 'gamma and the level move on every press');
-    check(calls.sync === 0, 'no monitor write mid-burst');
+    check(calls.pushed.length === 6 && calls.pushed.every((k) => k === 'R'), 'every press reaches the monitors, the one looked at first');
+    check(calls.order[0] === 'push', 'the monitor write starts before the gamma work');
+    check(calls.sync === 0, 'no readback mid-burst');
     await new Promise((r) => setTimeout(r, 450));
-    check(calls.sync === 1, `one monitor write per burst, got ${calls.sync}`);
+    check(calls.sync === 1, `one readback per burst, got ${calls.sync}`);
     check(calls.written.length === 1 && calls.written[0] === true, 'Pip hears the write landed');
     check(near(keys.nudge(), 0.3), '6 presses are 30%');
   }
@@ -88,7 +92,7 @@ function rig({ scheduleOn = true, dim = 0.4, brightness = {} } = {}) {
   {
     const { keys, calls } = rig({ dim: 1 });
     const shown = keys.step(1);
-    check(shown.edge === 'top' && calls.apply === 0, 'full brightness bonks the top without writing');
+    check(shown.edge === 'top' && calls.apply === 0 && calls.pushed.length === 0, 'full brightness bonks the top without writing');
     for (let i = 0; i < 20; i++) keys.step(-1);
     check(calls.shown[calls.shown.length - 1].edge === 'floor', 'twenty presses down end on the floor');
     check(near(1 + keys.nudge(), 0.2), 'the floor is 20%');

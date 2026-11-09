@@ -10,6 +10,7 @@ const stub = (p, exports) => { require.cache[p] = { id: p, filename: p, loaded: 
 let writes = [];
 let levels = {};
 let hwWrites = [];
+let hwReads = [];
 stub(displaysPath, {
   list: () => [],
   handleFor: (key) => key,
@@ -19,7 +20,7 @@ stub(displaysPath, {
   GAMMA_FLOOR,
 });
 stub(backlightPath, {
-  read: async (key) => levels[key] || null,
+  read: async (key) => { hwReads.push(key); return levels[key] ? { ...levels[key] } : null; },
   write: async (key, value) => { hwWrites.push([key, value]); levels[key].current = value; return true; },
 });
 const filter = require('../src/screen/filter');
@@ -94,6 +95,29 @@ function check(label, ok) {
   check('sync trusts the readback', writes.length === 0);
   filter.reassert(lying);
   check('reassert writes regardless', writes.length === 1);
+
+  // A fast pass writes what the last pass left known, without reading first.
+  filter.state.displays = [{ key: 'L' }, { key: 'R' }];
+  levels = { L: { current: 50, max: 100 }, R: { current: 50, max: 100 } };
+  const keyed = { mode: 'normal', intensity: 1, brightness: { L: 0.5, R: 0.5 } };
+  await filter.syncBacklight(() => keyed, () => {});
+  hwReads = [];
+  hwWrites = [];
+  keyed.brightness = { L: 0.55, R: 0.55 };
+  await filter.syncBacklight(() => keyed, () => {}, { fast: true, first: 'R' });
+  check('a fast pass skips the read', hwReads.length === 0);
+  check('a fast pass writes the screen looked at first', hwWrites.map(([k]) => k).join() === 'R,L' && hwWrites.every(([, v]) => v === 55));
+  hwWrites = [];
+  await filter.syncBacklight(() => keyed, () => {}, { fast: true });
+  check('a fast pass at the level it left writes nothing', hwWrites.length === 0);
+  levels.L.current = 80; // turned up in the monitor's own menu
+  await filter.syncBacklight(() => keyed, () => {});
+  check('a full pass reads back and puts it right', hwReads.length === 2 && hwWrites.length === 1 && hwWrites[0][1] === 55);
+  filter.state.displays = [{ key: 'new' }];
+  levels = { new: { current: 70, max: 100 } };
+  hwReads = [];
+  await filter.syncBacklight(() => ({ ...keyed, brightness: { new: 0.5 } }), () => {}, { fast: true });
+  check('a fast pass reads a monitor it has never heard from', hwReads.length === 1);
 
   // The schedule's dim rides the backlight, in 5% steps.
   filter.state.displays = [{ key: 'hw' }];

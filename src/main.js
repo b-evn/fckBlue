@@ -108,24 +108,31 @@ function settle() {
 // One pass at a time, since DDC/CI commands must not overlap. A change arriving
 // mid-pass runs one more when it ends, which is what paces a dragged slider.
 // Resolves once the monitors hold the newest level, with whether they all answered.
+// A fast pass trusts the level the last one left (see filter.syncBacklight); when
+// a fast and a full pass are both waiting, the full one runs.
 let backlightPass = null;
-function syncBacklight() {
+let backlightNext = null;
+function syncBacklight({ fast = false, first = null } = {}) {
   if (backlightBusy) {
     backlightAgain = true;
+    backlightNext = { fast: fast && (!backlightNext || backlightNext.fast), first };
     return backlightPass;
   }
   backlightBusy = true;
-  backlightPass = runBacklight();
+  backlightPass = runBacklight({ fast, first });
   return backlightPass;
 }
 
-async function runBacklight() {
+async function runBacklight(opts) {
   let settled = true;
+  let pass = opts;
   do {
     backlightAgain = false;
+    backlightNext = null;
     settled = await filter.syncBacklight(frameConfig, (key, value) => {
       store.save({ brightness: { ...store.get().brightness, [key]: value } });
-    });
+    }, pass);
+    pass = backlightNext || pass;
   } while (backlightAgain);
   backlightBusy = false;
   backlightRetryAt = settled ? Infinity : Date.now() + BACKLIGHT_RETRY_MS;
@@ -454,6 +461,10 @@ const keys = brightKeys.create({
   apply: () => {
     applyCurrent();
     pushState();
+  },
+  // Straight to the monitors, the one you are looking at first.
+  push: (display) => {
+    syncBacklight({ fast: true, first: display.key });
   },
   // Which monitors took the level, left to right, once they have.
   sync: async () => {

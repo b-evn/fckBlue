@@ -9,13 +9,15 @@
 // begins. With the schedule off there is nothing to ride, so a press moves the
 // monitors' own levels and they stay there.
 //
-// A monitor may save each DDC/CI write to its own storage, so a burst of presses
-// becomes one write once the keys go quiet; the screen's gamma-dimmed monitors
-// and the level shown move at once.
+// Every press goes to the monitors at once, the one you are looking at first,
+// without reading them back first: a read costs as much as the write. A burst
+// writes as fast as the bus takes it, one pass at a time, so a held key writes
+// about once a step. Once the keys go quiet, one full pass reads the monitors
+// back and tells Pip which took the level.
 
 const STEP = 0.05;
 const KEYS = { up: 'Control+Alt+PageUp', down: 'Control+Alt+PageDown' };
-const WRITE_DELAY_MS = 350;
+const CONFIRM_DELAY_MS = 350;
 // A held key repeats far faster than anyone reads a number; this many ms per step
 // crosses the whole range in under two seconds.
 const REPEAT_MS = 100;
@@ -55,11 +57,12 @@ function create({
   floorOf,
   save,
   apply,
+  push = () => {},
   sync,
   osd = null,
 }) {
   let nudge = 0;
-  let writeTimer = null;
+  let confirmTimer = null;
 
   const scheduleOn = () => getConfig().schedule.enabled;
   const ownOf = (key) => {
@@ -93,13 +96,13 @@ function create({
     });
   }
 
-  function writeSoon() {
-    clearTimeout(writeTimer);
-    writeTimer = setTimeout(async () => {
-      writeTimer = null;
+  function confirmSoon() {
+    clearTimeout(confirmTimer);
+    confirmTimer = setTimeout(async () => {
+      confirmTimer = null;
       const result = await sync();
       if (osd) osd.written(result);
-    }, WRITE_DELAY_MS);
+    }, CONFIRM_DELAY_MS);
   }
 
   function step(dir) {
@@ -118,8 +121,10 @@ function create({
         patch[display.key] = to.level;
         save(patch);
       }
+      // The monitor write first: it runs off the main thread while gamma and Pip move.
+      push(display);
       apply();
-      writeSoon();
+      confirmSoon();
     }
     const shown = {
       level: to.edge ? level : to.level, base: scheduleOn() ? base : null, floor, dir, edge: to.edge, display, screens: getDisplays().length,

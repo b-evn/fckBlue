@@ -66,10 +66,16 @@ function loadMagnification() {
 // display.backlight: true once DDC/CI answers, false if it did not, undefined until
 // asked. forget is for when a monitor came or went, as a new one may reuse a name.
 function refreshDisplays({ forget = false } = {}) {
-  const known = new Map(state.displays.map((d) => [d.key, d.backlight]));
+  const known = new Map(state.displays.map((d) => [d.key, d]));
   try {
     state.displays = displays.list();
-    if (!forget) for (const display of state.displays) display.backlight = known.get(display.key);
+    if (!forget) {
+      for (const display of state.displays) {
+        const was = known.get(display.key);
+        display.backlight = was ? was.backlight : undefined;
+        display.held = was ? was.held : null;
+      }
+    }
   } catch (err) {
     state.displays = [];
     state.error = state.error || 'Could not enumerate displays (' + err.message + ')';
@@ -255,14 +261,37 @@ function reassert(config) {
 // first and writes only a difference, so running it often wears nothing. A display
 // with no saved level hands its current one to adopt, rather than jumping to 100%.
 // Resolves false if any monitor failed and is worth asking again.
-async function syncBacklight(getConfig, adopt) {
+//
+// fast skips the read where the last pass left the level known, which halves the
+// time a press takes to reach the monitor: a read costs as much as the write. A
+// full pass after it reads again, so a level changed in the monitor's own menu is
+// still seen. first is the display to write before the others.
+async function syncBacklight(getConfig, adopt, { fast = false, first = null } = {}) {
   if (!backlight) return true;
   let settled = true;
-  for (const display of state.displays) {
+  const order = first
+    ? [...state.displays].sort((a, b) => (b.key === first) - (a.key === first))
+    : state.displays;
+  for (const display of order) {
     const handle = displays.handleFor(display.key);
+    const known = fast && display.backlight === true ? display.held : null;
+    const config = getConfig();
+    if (known && handle && typeof config.brightness[display.key] === 'number') {
+      const target = Math.round(backlightLevel(config, display.key) * known.max);
+      if (known.current === target) continue;
+      if (await backlight.write(handle, target)) {
+        display.held = { current: target, max: known.max };
+        display.answered = true;
+      } else {
+        display.held = null;
+        settled = false;
+      }
+      continue;
+    }
     const level = handle ? await backlight.read(handle) : null;
     // Whether it took the last level, for Pip to show; gamma carries one that never could.
     display.answered = !!level || display.backlight === false;
+    display.held = level;
     if (!level) {
       // A monitor that has answered before is asleep or busy, not incapable.
       if (display.backlight !== true) display.backlight = false;
@@ -270,13 +299,18 @@ async function syncBacklight(getConfig, adopt) {
       continue;
     }
     display.backlight = true;
-    const config = getConfig();
-    if (typeof config.brightness[display.key] !== 'number') {
+    const latest = getConfig();
+    if (typeof latest.brightness[display.key] !== 'number') {
       adopt(display.key, level.current / level.max);
       continue;
     }
-    const target = Math.round(backlightLevel(config, display.key) * level.max);
-    if (level.current !== target && !(await backlight.write(handle, target))) settled = false;
+    const target = Math.round(backlightLevel(latest, display.key) * level.max);
+    if (level.current === target) continue;
+    if (await backlight.write(handle, target)) display.held = { current: target, max: level.max };
+    else {
+      display.held = null;
+      settled = false;
+    }
   }
   return settled;
 }
