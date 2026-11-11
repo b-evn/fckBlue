@@ -16,9 +16,13 @@ const Curve = (() => {
   const CLUSTER_PX = 14; // points closer than a fingertip fold into a count
   const MIN_SPAN = 60; // the closest zoom: one hour across the graph
   const MIN_BRIGHTNESS = 0.2; // matches src/store.js
+  const MAX_POINTS = 96; // matches src/store.js, which drops the rest
   const NIGHT_SNAP = 10; // minutes: a Night edge dragged this close to a point lands on it
   const NIGHT_MIN = 15; // minutes: the shortest Night the edges allow
   const NEIGHBOUR_GAP = 5; // minutes; points never share or swap a slot
+  const SNAP_PX = 10; // a Night edge never snaps from further away on screen than this
+  const LABEL_PX = 36; // room an "HH:MM" hour label needs
+  const HOUR_LABEL_PX = 22; // room a bare "HH" needs
 
   let labels = {};
 
@@ -36,6 +40,8 @@ const Curve = (() => {
     return b < 0.995 ? `${colour} · ${pct(b)} bright` : colour;
   };
   const nowMinute = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+  // Minutes between two times of day, the short way round midnight.
+  const apart = (a, b) => Math.abs(wrap(a - b + DAY / 2) - DAY / 2);
 
   function el(tag, attrs, parent) {
     const node = document.createElementNS(SVGNS, tag);
@@ -132,6 +138,7 @@ const Curve = (() => {
     let pending = null;
     let night = { start: 22 * 60, end: 7 * 60 };
     let sunsetOffset = null;
+    let sunsetAt = null; // today's sunset as main reckons it, while Night starts with the sun
     let nightPending = null;
 
     const W = () => graph.clientWidth;
@@ -195,9 +202,11 @@ const Curve = (() => {
       const lo = view.start; const hi = view.start + view.span;
       svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
 
-      // Grid: one line per label step, fainter ones between.
+      // Grid: one line per label step, fainter ones between. The step is the
+      // finest whose labels still fit side by side at this width.
       layer.grid.textContent = '';
-      const step = view.span > 720 ? 180 : view.span > 360 ? 60 : view.span > 150 ? 30 : 15;
+      const perMinute = w / view.span;
+      const step = [15, 30, 60, 180].find((s) => s * perMinute >= (s < 60 ? LABEL_PX : HOUR_LABEL_PX)) || 180;
       const minor = step >= 180 ? 60 : step >= 60 ? 15 : step >= 30 ? 10 : 5;
       for (let t = Math.ceil(lo / minor) * minor; t <= hi; t += minor) {
         const x = Math.round(xOf(t)) + 0.5;
@@ -252,21 +261,31 @@ const Curve = (() => {
         el('path', { class: tint === 'normal' ? 'g-line off' : 'g-line', d: line, style: `stroke: ${stroke}` }, layer.line);
       }
 
-      // The dim, sampled across the view. Flat runs at full brightness are left
-      // out, so a schedule that never dims draws nothing at all.
+      // The dim, segment by segment like the strength line, so a hold steps
+      // straight up and straight back down at its point. Flat runs at full
+      // brightness are left out, so a schedule that never dims draws nothing.
       layer.dim.textContent = '';
-      let run = [];
-      const flush = () => {
-        if (run.length > 1) el('path', { class: 'g-dim', d: `M${run.join(' L')}` }, layer.dim);
-        run = [];
-      };
-      const stepPx = 2;
-      for (let x = 0; x <= w + stepPx; x += stepPx) {
-        const d = dimOf(sample(points, tOf(Math.min(x, w))).b);
-        if (d < 0.001) { flush(); continue; }
-        // A hold steps straight up at its point, as the strength line does.
-        if (!run.length && x > 0) run.push(`${(x - stepPx).toFixed(1)} ${yOf(0).toFixed(1)}`);
-        run.push(`${Math.min(x, w).toFixed(1)} ${yOf(d).toFixed(1)}`);
+      const floor = yOf(0).toFixed(1);
+      let run = '';
+      const flush = () => { if (run) el('path', { class: 'g-dim', d: run }, layer.dim); run = ''; };
+      for (let i = 0; i < ext.length - 1; i++) {
+        const a = ext[i]; const b = ext[i + 1];
+        if (b.t < lo || a.t > hi) continue;
+        const glide = a.glide && points.length > 1;
+        const da = dimOf(a.b); const db = dimOf(b.b);
+        if (da < 0.001 && (!glide || db < 0.001)) { flush(); continue; }
+        const xa = xOf(a.t).toFixed(1); const xb = xOf(b.t);
+        // A run rises off the floor where it starts, as a hold does.
+        if (!run) run = `M${xa} ${floor} V${yOf(da).toFixed(1)}`;
+        if (glide) {
+          const steps = Math.max(2, Math.ceil(Math.abs(xb - xOf(a.t)) / 3));
+          for (let k = 1; k <= steps; k++) {
+            const f = k / steps;
+            run += ` L${(xOf(a.t) + (xb - xOf(a.t)) * f).toFixed(1)} ${yOf(da + (db - da) * smooth(f)).toFixed(1)}`;
+          }
+        } else {
+          run += ` H${xb.toFixed(1)} V${yOf(db).toFixed(1)}`;
+        }
       }
       flush();
 
@@ -502,7 +521,7 @@ const Curve = (() => {
       let moved = false;
       for (const edge of ['start', 'end']) {
         const other = edge === 'start' ? night.end : night.start;
-        if (night[edge] === from && Math.abs(wrap(to - other + DAY / 2) - DAY / 2) >= NIGHT_MIN) {
+        if (night[edge] === from && apart(to, other) >= NIGHT_MIN) {
           night[edge] = to;
           moved = true;
         }
@@ -524,7 +543,7 @@ const Curve = (() => {
     // Typing a time may jump past neighbours, as long as the slot is free.
     function retime(p, t) {
       t = wrap(t);
-      if (points.some((q) => q !== p && Math.abs(q.t - t) < NEIGHBOUR_GAP)) return false;
+      if (points.some((q) => q !== p && apart(q.t, t) < NEIGHBOUR_GAP)) return false;
       const from = p.t;
       p.t = t;
       if (t !== from) carryNight(from, t);
@@ -532,13 +551,22 @@ const Curve = (() => {
     }
     // A dragged edge lands on a point within reach, and never makes Night shorter
     // than a quarter of an hour.
-    function moveNight(edge, t) {
+    // Zoomed in, the reach shrinks to a few pixels so an edge can still sit just
+    // beside a point; Shift skips the snap altogether.
+    function moveNight(edge, t, free) {
       t = wrap(t);
-      const near = points.map((p) => p.t).filter((pt) => Math.abs(wrap(pt - t + DAY / 2) - DAY / 2) <= NIGHT_SNAP)
-        .sort((a, b) => Math.abs(wrap(a - t + DAY / 2) - DAY / 2) - Math.abs(wrap(b - t + DAY / 2) - DAY / 2))[0];
+      const reach = Math.min(NIGHT_SNAP, (SNAP_PX / W()) * view.span);
+      const near = free ? undefined : points.map((p) => p.t).filter((pt) => apart(pt, t) <= reach)
+        .sort((a, b) => apart(a, t) - apart(b, t))[0];
       if (near !== undefined) t = near;
+      // A start that follows the sun stays within the offsets main allows (an
+      // hour before sunset to four after), in its five-minute steps.
+      if (edge === 'start' && sunsetAt !== null) {
+        const off = wrap(t - sunsetAt + DAY / 2) - DAY / 2;
+        t = wrap(sunsetAt + clamp(Math.round(off / 5) * 5, -60, 240));
+      }
       const other = edge === 'start' ? night.end : night.start;
-      if (Math.abs(wrap(t - other + DAY / 2) - DAY / 2) < NIGHT_MIN) return;
+      if (apart(t, other) < NIGHT_MIN) return;
       night[edge] = t;
     }
     function setStrength(p, v) { if (p.mode !== 'normal') p.v = clamp(v, 0, 1); }
@@ -556,7 +584,7 @@ const Curve = (() => {
     }
     function addPoint(t) {
       t = wrap(Math.round(t / 5) * 5);
-      if (points.some((p) => Math.abs(p.t - t) < NEIGHBOUR_GAP)) return;
+      if (points.length >= MAX_POINTS || points.some((p) => apart(p.t, t) < NEIGHBOUR_GAP)) return;
       const at = sample(points, t);
       const p = {
         id: `point-${Date.now().toString(36)}`, t, v: Math.round(at.v * 20) / 20, b: Math.round(at.b * 20) / 20, mode: at.mode, glide: at.point.glide,
@@ -581,7 +609,8 @@ const Curve = (() => {
     let lastUp = null;
     const local = (e) => { const r = graph.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const onLine = (q) => q.y > PAD_TOP - 8 && Math.abs(yOf(sample(points, tOf(q.x)).v) - q.y) < 12;
-    const hoverAt = (x, add) => ({ t: clamp(Math.round(tOf(x) / 5) * 5, 0, DAY - 1), add });
+    // The last slot of the day is 23:55: 24:00 would be tomorrow's midnight, at the far left.
+    const hoverAt = (x, add) => ({ t: clamp(Math.round(tOf(x) / 5) * 5, 0, DAY - 5), add });
 
     graph.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('.zoom-out') || !points.length) return;
@@ -626,7 +655,7 @@ const Curve = (() => {
         if (!drag.moved && Math.abs(q.x - drag.x) < 3) return;
         drag.moved = true;
         const t = tOf(q.x);
-        moveNight(drag.edge, e.shiftKey ? Math.round(t) : Math.round(t / 5) * 5);
+        moveNight(drag.edge, e.shiftKey ? Math.round(t) : Math.round(t / 5) * 5, e.shiftKey);
         commitNight();
       } else if (drag.kind === 'point') {
         if (!drag.moved && Math.hypot(q.x - drag.x, q.y - drag.y) < 3) return;
@@ -657,13 +686,16 @@ const Curve = (() => {
         // Tracked by hand: every press re-renders, and dblclick wants one element twice.
         const q = local(e);
         const double = lastUp && e.timeStamp - lastUp.at < 350 && Math.abs(q.x - lastUp.x) < 6;
-        if (d.add || double) { addPoint(tOf(q.x)); lastUp = null; } else lastUp = { at: e.timeStamp, x: q.x };
+        if (d.add || double) { addPoint(hoverAt(q.x).t); lastUp = null; } else lastUp = { at: e.timeStamp, x: q.x };
         hover = hoverAt(q.x, false);
       }
       render();
     }
     graph.addEventListener('pointerup', endDrag);
     graph.addEventListener('pointercancel', () => endDrag(null));
+    // Alt-Tab or a system dialog mid-drag can take the pointer without a
+    // pointerup; without this the point would follow the next bare hover.
+    graph.addEventListener('lostpointercapture', () => { if (drag) endDrag(null); });
     graph.addEventListener('pointerleave', () => { if (!drag) { hover = null; render(); } });
 
     // Scroll zooms around the pointer; a sideways swipe pans.
@@ -697,7 +729,7 @@ const Curve = (() => {
       jumpTo({ start: stripDrag.start + ((e.clientX - stripDrag.x) / stripDrag.w) * DAY, span: view.span });
       render();
     });
-    strip.addEventListener('pointerup', () => { stripDrag = null; });
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) strip.addEventListener(end, () => { stripDrag = null; });
     strip.addEventListener('dblclick', wholeDay);
 
     // --- keyboard ---------------------------------------------------------------
@@ -715,7 +747,13 @@ const Curve = (() => {
       else if (e.key === 'Delete' || e.key === 'Backspace') { removeSelected(); edit = false; }
       else if (/^[1-9]$/.test(e.key) && Number(e.key) <= modes.length) setMode(p, modes[Number(e.key) - 1].id);
       else if (e.key === 'g') p.glide = !p.glide;
-      else if (e.key === 'Tab') { step(e.shiftKey ? -1 : 1); edit = false; }
+      else if (e.key === 'Tab') {
+        // Past the last point (or before the first) Tab leaves the graph as usual.
+        const i = sorted().indexOf(p);
+        if (e.shiftKey ? i === 0 : i === points.length - 1) return;
+        step(e.shiftKey ? -1 : 1);
+        edit = false;
+      }
       else if ((e.key === 'Escape' || e.key === '0') && view.span < DAY - 0.5) { wholeDay(); edit = false; }
       else handled = false;
       if (!handled) return;
@@ -771,10 +809,11 @@ const Curve = (() => {
       update(config, isEnabled, nightConfig) {
         enabled = isEnabled;
         if (nightConfig) {
-          const json = JSON.stringify(nightConfig);
+          const json = JSON.stringify(nightToConfig(nightFromConfig(nightConfig)));
           if (nightPending && (json === nightPending.json || Date.now() - nightPending.at > 1500)) nightPending = null;
           if (!nightPending && !(drag && drag.kind === 'night')) night = nightFromConfig(nightConfig);
           sunsetOffset = nightConfig.sunset ? nightConfig.sunset.offset : null;
+          sunsetAt = sunsetOffset === null ? null : wrap(minutesOf(nightConfig.start) - sunsetOffset);
         }
         const json = JSON.stringify(config);
         if (pending) {
@@ -790,7 +829,7 @@ const Curve = (() => {
       },
       // Puts a removed point back, as the toast's Undo offers.
       restore(point) {
-        if (points.some((p) => p.id === point.id || Math.abs(p.t - minutesOf(point.time)) < NEIGHBOUR_GAP)) return;
+        if (points.some((p) => p.id === point.id || apart(p.t, minutesOf(point.time)) < NEIGHBOUR_GAP)) return;
         const p = fromConfig(point);
         points.push(p);
         sel = p.id;
