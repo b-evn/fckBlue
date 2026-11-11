@@ -467,14 +467,16 @@ const Curve = (() => {
       return { span, start: clamp(v.start, 0, DAY - span) };
     }
     function animateTo(target, ms = 300) {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { jumpTo(target); render(); return; }
       goal = fit(target);
       const from = { ...view };
       const to = goal;
       const t0 = performance.now();
       cancelAnimationFrame(raf);
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) ms = 1;
       const tick = (now) => {
-        const k = Math.min(1, (now - t0) / ms);
+        // A frame's timestamp can predate t0 (input runs inside the frame), and a
+        // negative k would throw the view far past either end.
+        const k = clamp((now - t0) / ms, 0, 1);
         const e = 1 - Math.pow(1 - k, 3);
         view.start = from.start + (to.start - from.start) * e;
         view.span = from.span + (to.span - from.span) * e;
