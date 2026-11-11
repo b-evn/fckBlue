@@ -276,6 +276,7 @@ body.night .thumb { filter: brightness(0.82) saturate(0.85); }
 }
 .steps li.done::before { content: "✓"; background: var(--ink); color: #1A0E0A; }
 .steps li b { display: block; margin-bottom: 3px; color: var(--text); font-weight: 600; }
+.steps li > span { display: block; }
 .steps .primary, .steps .quiet { margin-top: 10px; height: 44px; }
 .quiet {
   display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 18px;
