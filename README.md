@@ -74,7 +74,7 @@ Highlight, underline, strike through or add a note. The highlights differ in sha
 The Night Reader on your phone, served by the PC over your Wi-Fi. Places and marks pass both ways.
 
 - **Pair once:** switch on **Read on your phone** in the **Reading** tab and scan the code. Trust fckBlue's certificate, add it to the Home Screen, and it reads with the PC off.
-- **Find books** on archive.org, on the phone or in the Reading tab.
+- **Find books** on archive.org, in the Reading tab or on the phone, even with the PC off. The book reaches the PC when you are home.
 - **Save as night PDF** keeps a document as it looks tonight, for any app.
 
 Free, and nothing leaves your network.

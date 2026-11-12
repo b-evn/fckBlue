@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; font-src 'self';" />
+        content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://archive.org https://*.archive.org; connect-src 'self' https://archive.org https://*.archive.org; manifest-src 'self'; worker-src 'self'; font-src 'self';" />
   <!-- head -->
   <title>fckBlue</title>
   <link rel="stylesheet" href="/renderer/web/web.css" />
@@ -121,7 +121,7 @@
     <ul class="results" id="results"></ul>
     <p class="empty" id="find-empty" hidden></p>
     <button class="more-results" id="more-results" type="button" hidden>More</button>
-    <p class="from">From the Internet Archive's free texts. Fetched by the PC, so it needs the PC on.</p>
+    <p class="from">From the Internet Archive's free texts. Fetched by the PC while it is on, and by this phone while it is away.</p>
   </main>
 
   <!-- The shelf's own sheet: the ink, and how this phone reads. -->

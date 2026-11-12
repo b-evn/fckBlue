@@ -4,6 +4,7 @@
 import { call, hello, flush, enqueue, onFlushed, waiting, keepFlushing, installWorker, standalone } from './net.js';
 import { kv, docs, memo, pending, keep } from './local.js';
 import { nightAt } from './nightclock.js';
+import * as archive from './archive.mjs';
 
 const $ = (id) => document.getElementById(id);
 const PIP = document.querySelector('#night-pip').innerHTML;
@@ -153,7 +154,6 @@ async function renderStatus() {
     const n = (await docs.list()).length;
     s.textContent = `${about ? about.pc : 'The PC'} is away · ${n === 1 ? 'one document' : `${n} documents`} on this phone`;
   }
-  $('search-open').classList.toggle('away', !(about && about.online));
 }
 
 // How this phone reads: the one thing worth saying, once.
@@ -307,6 +307,12 @@ $('inks').addEventListener('click', (e) => {
 
 // --- archive.org ----------------------------------------------------------------------------
 
+// Through the PC while it answers, so what you pick lands on its shelf at once.
+// With the PC away the phone asks archive.org itself, and the book goes to the
+// PC with the next sync, as any file opened here does.
+const away = () => !(about && about.online);
+const MAX_BYTES = 200 * 1024 * 1024;
+
 let filter = 'any';
 let query = '';
 let page = 1;
@@ -319,13 +325,7 @@ function showFind(push = true) {
   if (!query) setTimeout(() => $('find-input').focus(), 50);
 }
 
-$('search-open').addEventListener('click', () => {
-  if (!(about && about.online)) {
-    notice('Finding books needs the PC on.');
-    return;
-  }
-  showFind();
-});
+$('search-open').addEventListener('click', () => showFind());
 $('find-back').addEventListener('click', () => history.back());
 
 $('find-form').addEventListener('submit', (e) => {
@@ -354,14 +354,20 @@ async function search(fresh) {
   $('find-empty').textContent = 'Looking…';
   $('more-results').hidden = true;
   try {
-    const { total, results } = await call(`/api/archive?q=${encodeURIComponent(query)}&f=${filter}&p=${page}`, { wait: 30000 });
+    const { total, results } = away()
+      ? await archive.search(fetch, { q: query, filter, page })
+      : await call(`/api/archive?q=${encodeURIComponent(query)}&f=${filter}&p=${page}`, { wait: 30000 }).catch((err) => {
+        if (!err.offline) throw err;
+        about.online = false;
+        return archive.search(fetch, { q: query, filter, page });
+      });
     $('results').append(...results.map(result));
     const shown = $('results').children.length;
     $('find-empty').hidden = shown > 0;
     $('find-empty').textContent = 'Nothing free to read under that name.';
     $('more-results').hidden = shown >= total;
   } catch (err) {
-    $('find-empty').textContent = err.offline ? 'The PC is not answering.' : err.message;
+    $('find-empty').textContent = err instanceof TypeError ? 'archive.org is not answering. Is this phone online?' : err.message;
   }
 }
 
@@ -375,7 +381,7 @@ function result(r) {
   img.className = 'thumb';
   img.loading = 'lazy';
   img.alt = '';
-  img.src = `/api/archive/thumb?id=${encodeURIComponent(r.id)}`;
+  img.src = away() ? archive.thumbUrl(r.id) : `/api/archive/thumb?id=${encodeURIComponent(r.id)}`;
   const t = document.createElement('span');
   t.className = 't';
   const title = document.createElement('b');
@@ -413,15 +419,52 @@ function result(r) {
 async function openItem(r, li, night) {
   if (li.classList.contains('busy')) return;
   li.classList.add('busy');
-  li.querySelector('.by').textContent = 'Fetching on the PC…';
+  const by = li.querySelector('.by');
+  const want = night || !r.epub ? 'pdf' : r.pdf ? 'pdf' : 'epub';
+  const then = night ? '&then=night' : '';
   try {
-    const { ref } = await call('/api/archive/open', { method: 'POST', json: { id: r.id, want: night || !r.epub ? 'pdf' : r.pdf ? 'pdf' : 'epub' }, wait: 180000 });
-    location.href = `/read?r=${encodeURIComponent(ref)}${night ? '&then=night' : ''}`;
+    if (!away()) {
+      by.textContent = 'Fetching on the PC…';
+      try {
+        const { ref } = await call('/api/archive/open', { method: 'POST', json: { id: r.id, want }, wait: 180000 });
+        location.href = `/read?r=${encodeURIComponent(ref)}${then}`;
+        return;
+      } catch (err) {
+        if (!err.offline) throw err;
+        about.online = false;
+      }
+    }
+    by.textContent = 'Fetching from archive.org…';
+    const pid = await fetchHere(r, want, (part) => { by.textContent = `Fetching from archive.org · ${Math.round(part * 100)}%`; });
+    location.href = `/read?p=${pid}${then}`;
   } catch (err) {
     li.classList.remove('busy');
-    li.querySelector('.by').textContent = r.author;
-    notice(err.offline ? 'The PC is not answering.' : err.message, 5000);
+    by.textContent = r.author;
+    notice(err instanceof TypeError ? 'archive.org is not answering. Is this phone online?' : (err && err.message) || 'There is no room for it on this phone.', 5000);
   }
+}
+
+// The book straight onto the phone, kept as a file opened here.
+async function fetchHere(r, want, progress) {
+  const file = await archive.pick(fetch, r.id, want);
+  if (file.size && file.size > MAX_BYTES) throw new Error('That file is over 200 MB.');
+  const res = await fetch(file.cors, { credentials: 'omit' });
+  if (!res.ok) throw new Error(`archive.org said ${res.status}.`);
+  const total = file.size || Number(res.headers.get('Content-Length')) || 0;
+  const chunks = [];
+  let got = 0;
+  const stream = res.body.getReader();
+  for (;;) {
+    const { done, value } = await stream.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    if (got > MAX_BYTES) throw new Error('That file is over 200 MB.');
+    if (total) progress(Math.min(1, got / total));
+  }
+  const pid = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  await pending.put(pid, { blob: new Blob(chunks), name: file.name });
+  return pid;
 }
 
 addEventListener('popstate', () => route(false));
