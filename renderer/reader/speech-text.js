@@ -317,7 +317,7 @@ export function speakerNames(text) {
 
 // ---- the whole --------------------------------------------------------------
 
-const PREFIXES = /^(?:anti|non|self|co|pre|post|semi|multi|well|long|short|medium|high|low|omega|cross|over|under|counter|pro|re|sub|inter|intra|extra|ultra|mid|half|full|non|all|one|two|three)$/i;
+export const PREFIXES = /^(?:anti|non|self|co|pre|post|semi|multi|well|long|short|medium|high|low|omega|cross|over|under|counter|pro|re|sub|inter|intra|extra|ultra|mid|half|full|non|all|one|two|three)$/i;
 
 // Words broken across lines put back together: "metab-\nolism" is "metabolism",
 // "anti-\ninflammatory" keeps its hyphen, "pp. 156-\n159" its range.

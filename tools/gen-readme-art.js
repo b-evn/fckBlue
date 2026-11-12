@@ -603,6 +603,50 @@ function marking(t, { marks: s }) {
   </div>`) };
 }
 
+// --- the text view ---------------------------------------------------------------
+
+// The same page twice, in one window: as the PDF draws it, then as text.
+async function textShots(file) {
+  readerNight = { on: true, phase: 'night' };
+  const win = await reader.open(file, { hidden: true });
+  win.setContentSize(READER_W * 2, READER_H * 2);
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const wait = async (test) => {
+    for (let i = 0; i < 200 && !(await js(test).catch(() => false)); i++) await new Promise((r) => setTimeout(r, 100));
+  };
+  await wait(`!!document.querySelector('.page[data-page-number="1"] canvas.fck-out')`);
+  win.webContents.setZoomFactor(2);
+  await new Promise((r) => setTimeout(r, 1500));
+  await wait(`!document.querySelector('.page[data-page-number="1"].loadingIcon') && !!document.querySelector('.page[data-page-number="1"] canvas.fck-out')`);
+  await win.webContents.insertCSS('*,*::before,*::after{transition:none!important;animation:none!important}');
+  await repaint(win);
+  const pages = (await win.webContents.capturePage()).toPNG().toString('base64');
+  await js(`window.__fckViews.setView('text').then(() => true)`);
+  await wait(`!!document.querySelector('.tv .tv-p')`);
+  await new Promise((r) => setTimeout(r, 1200));
+  await repaint(win);
+  const text = (await win.webContents.capturePage()).toPNG().toString('base64');
+  win.destroy();
+  return { pages, text };
+}
+
+function texting(t, s) {
+  const PANEL = 580;
+  const h = Math.round(READER_H * PANEL / READER_W);
+  const panel = (png, caption) => `<div style="display:flex;flex-direction:column;align-items:center;gap:16px">
+    <div style="position:relative;width:${PANEL}px;height:${h}px;border-radius:14px;overflow:hidden;border:1px solid ${t.line};
+      box-shadow:0 30px 60px -20px rgba(0,0,0,0.55),0 10px 24px -12px rgba(0,0,0,0.4)">
+      <img src="data:image/png;base64,${png}" style="position:absolute;inset:0;width:100%;height:100%">
+    </div>
+    <div style="font-size:18px;color:${t.muted}">${caption}</div></div>`;
+  return { height: h + 110, html: page(t, 1280, h + 110, `<div class="frame" style="display:flex;justify-content:center;align-items:center;gap:40px">
+    <div style="position:absolute;left:-120px;top:-160px;width:760px;height:760px;border-radius:50%;
+      background:radial-gradient(circle, rgba(255,45,45,0.14), rgba(255,45,45,0) 62%)"></div>
+    ${panel(s.pages, 'Page: the PDF as it is drawn.')}
+    ${panel(s.text, 'Text: the same page, set in the reader’s type.')}
+  </div>`) };
+}
+
 // --- the brightness keys --------------------------------------------------------
 
 // Stands in for osd-preload.js: the shot hands Pip a press the way main would.
@@ -819,10 +863,12 @@ app.whenReady().then(async () => {
   reader.init({ getNight: () => readerNight });
   const readerShot = wanted('reading') ? await readerShots() : null;
   let inUse = null;
-  if (wanted('listen') || wanted('marks')) {
+  let textShot = null;
+  if (wanted('listen') || wanted('marks') || wanted('text')) {
     const night = path.join(scratch, 'README.pdf');
     fs.writeFileSync(night, await readmePdf({ from: '\n## Reading at night', until: '\n## Listening' }));
-    inUse = await readerInUse(night);
+    if (wanted('listen') || wanted('marks')) inUse = await readerInUse(night);
+    if (wanted('text')) textShot = await textShots(night);
   }
   const phoneShot = wanted('phone') ? await phoneShots() : null;
   for (const [name, t] of Object.entries(THEMES)) {
@@ -836,6 +882,10 @@ app.whenReady().then(async () => {
     if (wanted('marks')) {
       const { html: card, height } = marking(t, inUse);
       fs.writeFileSync(path.join(out, `marks-${name}.png`), await rasterize(card, 1280, height));
+    }
+    if (wanted('text')) {
+      const { html: card, height } = texting(t, textShot);
+      fs.writeFileSync(path.join(out, `text-${name}.png`), await rasterize(card, 1280, height));
     }
   }
   if (wanted('pip')) fs.writeFileSync(path.join(out, 'pip-sleeping.png'), await rasterize(sleepy(), 240, 216));

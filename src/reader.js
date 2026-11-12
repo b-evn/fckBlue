@@ -30,7 +30,7 @@ const TYPES = {
   '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.js': 'text/javascript',
   '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json',
   '.xhtml': 'application/xhtml+xml', '.htm': 'text/html', '.xml': 'application/xml', '.opf': 'application/xml',
-  '.ncx': 'application/xml', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.ncx': 'application/xml', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.woff2': 'font/woff2', '.txt': 'text/plain',
 };
 
 // Open books, unzipped: token -> (path inside the book -> bytes). They are served

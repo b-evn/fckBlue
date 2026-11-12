@@ -17,8 +17,69 @@ function textNodes(root) {
   return out;
 }
 
+// The text view draws a page's text in pieces that each say where they start
+// (data-o), with spaces of its own between them and some pieces moved or
+// hidden: there, offsets come from the pieces, not from counting characters.
+const mapped = (root) => !!(root && root.dataset && root.dataset.mapped);
+const piecesOf = (root) => [...root.querySelectorAll('[data-o]')].filter((el) => el.firstChild && el.firstChild.nodeType === 3);
+
+function mappedRange(root, s, e) {
+  let start = null;
+  let end = null;
+  let after = null;
+  let before = null;
+  for (const el of piecesOf(root)) {
+    const o = Number(el.dataset.o);
+    const node = el.firstChild;
+    const len = node.nodeValue.length;
+    if (!start && s >= o && s < o + len) start = [node, s - o];
+    if (!end && e > o && e <= o + len) end = [node, e - o];
+    if (o >= s && (!after || o < after[2])) after = [node, 0, o];
+    if (o + len <= e && (!before || o + len > before[2])) before = [node, len, o + len];
+  }
+  start = start || (after && [after[0], after[1]]);
+  end = end || (before && [before[0], before[1]]);
+  if (!start || !end) return null;
+  const range = document.createRange();
+  try {
+    range.setStart(start[0], start[1]);
+    range.setEnd(end[0], end[1]);
+  } catch {
+    return null;
+  }
+  return range.collapsed ? null : range;
+}
+
+function mappedOffset(root, node, offset) {
+  const el = node.nodeType === 1 ? node : node.parentElement;
+  const piece = el && el.closest('[data-o]');
+  if (piece && root.contains(piece) && node.nodeType === 3) return Number(piece.dataset.o) + offset;
+  // Between pieces: the next piece's start.
+  const at = document.createRange();
+  try {
+    at.setStart(node, offset);
+  } catch {
+    return null;
+  }
+  let last = null;
+  for (const p of piecesOf(root)) {
+    if (at.comparePoint(p.firstChild, 0) >= 0) return Number(p.dataset.o);
+    last = p;
+  }
+  return last ? Number(last.dataset.o) + last.firstChild.nodeValue.length : 0;
+}
+
+// How many characters a block has, as offsets count them.
+export function blockLength(root) {
+  if (!mapped(root)) return root.textContent.length;
+  let max = 0;
+  for (const el of piecesOf(root)) max = Math.max(max, Number(el.dataset.o) + el.firstChild.nodeValue.length);
+  return max;
+}
+
 // A range over characters s to e of the block drawn in `root`.
 export function rangeFor(root, s, e) {
+  if (mapped(root)) return mappedRange(root, s, e);
   let at = 0;
   let range = null;
   for (const node of textNodes(root)) {
@@ -39,6 +100,7 @@ export function rangeFor(root, s, e) {
 
 // The character offset in `root` of a DOM position inside it.
 export function offsetOf(root, node, offset) {
+  if (mapped(root)) return mappedOffset(root, node, offset);
   const r = document.createRange();
   r.setStart(root, 0);
   try {

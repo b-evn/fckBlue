@@ -3,7 +3,7 @@
 // drawn (if it is), where a point on screen is in the text, and how to bring a
 // place into view.
 
-import { pdfParagraphs, pdfEdges, bookParagraphs, paragraphSentences, offsetOf } from './text.js';
+import { pdfParagraphs, pdfEdges, bookParagraphs, paragraphSentences, offsetOf, blockLength } from './text.js';
 import { speakerNames } from './speech-text.js';
 
 const TEXT_OPTIONS = { disableNormalization: true };
@@ -237,7 +237,7 @@ export function selectionSpans(text, selection) {
     const root = text.root(b);
     if (!root) continue;
     const s = b === a.b ? offsetOf(root, range.startContainer, range.startOffset) : 0;
-    const e = b === z.b ? offsetOf(root, range.endContainer, range.endOffset) : root.textContent.length;
+    const e = b === z.b ? offsetOf(root, range.endContainer, range.endOffset) : blockLength(root);
     if (s !== null && e !== null && e > s) out.push({ b, s, e });
   }
   return out;

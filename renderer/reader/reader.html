@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/node_modules/pdfjs-dist/web/pdf_viewer.css" />
   <link rel="stylesheet" href="reader.css" />
   <link rel="stylesheet" href="listen.css" />
+  <link rel="stylesheet" href="textview.css" />
 </head>
 <body class="night" data-ink="ember">
   <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
@@ -137,6 +138,12 @@
       <span class="title"><b id="title"></b><span id="file"></span></span>
     </span>
     <span class="bar-end">
+      <!-- A PDF as it is drawn, or as running text in the reader's own type. -->
+      <span class="views" id="views" role="radiogroup" aria-label="View" hidden>
+        <button type="button" role="radio" data-view="page" aria-checked="true" title="The pages as they are drawn">Page</button>
+        <button type="button" role="radio" data-view="text" aria-checked="false" title="Running text in the reader’s own type">Text</button>
+      </span>
+      <span class="divider views-divider" aria-hidden="true"></span>
       <span class="pages">
         <input id="page" type="text" inputmode="numeric" aria-label="Page" />
         <span id="count"></span>

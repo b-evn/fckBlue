@@ -15,6 +15,7 @@ import { createMarks } from './marks.js';
 import { createListening } from './listen.js';
 import { createSheet, h, icon } from './sheet.js';
 import { nightPdf } from './nightpdf.js';
+import { createTextView, textPlace } from './textview.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 const { EventBus, PDFViewer, PDFLinkService, PDFFindController, LinkTarget } = await import('/node_modules/pdfjs-dist/web/pdf_viewer.mjs');
@@ -36,6 +37,7 @@ const el = {
   contentsToggle: $('contents-toggle'), contents: $('contents'), contentsList: $('contents-list'), contentsClose: $('contents-close'),
   listen: $('listen'), player: $('player'), playerStatus: $('player-status'), playPause: $('player-play'), back: $('player-back'),
   forward: $('player-forward'), speed: $('player-speed'), screenOff: $('player-screen-off'), follow: $('player-follow'), stop: $('player-stop'),
+  views: $('views'),
 };
 document.documentElement.dataset.platform = WEB ? 'web' : MAC ? 'mac' : 'win';
 
@@ -75,6 +77,8 @@ window.__fckLook = (next) => {
   applyLook({ ...LOOKS[DEFAULT_LOOK], ...next });
   darkener.refresh();
 };
+// For tools/ that check the page and text views agree on where words are.
+window.__fckViews = { pdf: () => pdfApi, text: () => textView && textView.text, setView: (v) => setView(v) };
 el.zoomIn.title = `Larger (${MOD}+)`;
 el.zoomOut.title = `Smaller (${MOD}−)`;
 el.findToggle.title = `Find (${MOD}F)`;
@@ -86,6 +90,7 @@ for (const b of el.inks.children) {
     setInk(b.dataset.ink);
     api.setInk(ink);
     if (isNight()) darkener.refresh();
+    refreshText();
   });
 }
 
@@ -109,6 +114,7 @@ function renderNight() {
   // in the small hours. Night switched on by hand by day looks early.
   el.pip.dataset.phase = night && phase === 'day' ? 'early' : phase;
   if (night) darkener.refresh();
+  refreshText();
 }
 
 el.nightToggle.addEventListener('click', () => {
@@ -120,6 +126,7 @@ el.nightToggle.addEventListener('click', () => {
 api.onInk((next) => {
   setInk(next);
   if (isNight()) darkener.refresh();
+  refreshText();
 });
 
 api.onNight(({ on, phase: next }) => {
@@ -151,6 +158,13 @@ const viewer = new PDFViewer({
 linkService.setViewer(viewer);
 
 let doc = null;
+// The same PDF as running text, made the first time it is asked for.
+let textView = null;
+let textMode = false;
+let pdfApi = null;
+let runningHead = '';
+function refreshText() { if (textView) textView.refresh(); }
+const pageNow = () => (textMode && textView ? textView.current() : viewer.currentPageNumber);
 
 // --- marks and listening ------------------------------------------------------------
 
@@ -206,14 +220,28 @@ function fit() {
     el.zoomValue.textContent = `${Math.round(book.fit() * 100)}%`;
     return;
   }
+  if (textMode) {
+    el.zoomValue.textContent = `${Math.round(textView.fit() * 100)}%`;
+    return;
+  }
   fitting = true;
   const margin = el.container.clientWidth < 600 ? 6 : DESK_MARGIN;
   const room = Math.min(READING_WIDTH, el.container.clientWidth - 2 * margin);
   viewer.currentScale = Math.max(0.25, room / (pageWidthPt * CSS_PER_PT));
 }
-new ResizeObserver(() => { if (fitting && doc) fit(); }).observe(el.container);
+new ResizeObserver(() => { if (fitting && doc && !textMode) fit(); }).observe(el.container);
 
-eventBus.on('pagesinit', () => {
+eventBus.on('pagesinit', async () => {
+  // Left in the text view: it opens there again, where you were.
+  const inText = textPlace(place);
+  if (inText) {
+    fitting = true;
+    fit();
+    await setView('text', inText);
+    el.opening.classList.add('done');
+    greet();
+    return;
+  }
   // A place saved while fitting says so, and comes back fitted to this window.
   const fitted = !place || place.startsWith('fit|');
   const hash = place ? place.replace(/^fit\|/, '') : '';
@@ -224,6 +252,77 @@ eventBus.on('pagesinit', () => {
   el.opening.classList.add('done');
   greet();
 });
+
+// --- page view and text view ----------------------------------------------------------
+
+// Page shows the PDF as it is drawn; Text sets it as running text in the
+// reader's own type. Both keep the same place, marks and voice.
+async function setView(view, at = null) {
+  if (!doc || (view === 'text') === textMode) return;
+  if (view === 'text') {
+    if (!textView) textView = createTextView({ pdfjsLib, doc, container: el.container, darkener, isNight, base: pdfApi, title: runningHead, speakersTitle: el.title.textContent });
+    const start = at || await pdfApi.visibleStart().then(({ b, o }) => ({ page: b, o })).catch(() => ({ page: viewer.currentPageNumber, o: 0 }));
+    textMode = true;
+    document.body.classList.add('text-mode');
+    showViews();
+    await textView.show(start, (n) => {
+      marks.draw(n);
+      listening.redrawn(n);
+    });
+    marks.use(textView.text);
+    listening.use(textView.text);
+    whereNow = () => textView.current();
+    el.zoomValue.textContent = `${Math.round(textView.size() * 100)}%`;
+    el.zoomValue.title = 'Back to the usual type size';
+    if (!el.findbar.hidden && el.findInput.value) find('');
+    afterTextScroll();
+  } else {
+    const { page, o } = textView.here();
+    textView.hide();
+    textMode = false;
+    document.body.classList.remove('text-mode');
+    showViews();
+    marks.use(pdfApi);
+    listening.use(pdfApi);
+    whereNow = () => viewer.currentPageNumber;
+    viewer.update();
+    if (fitting) fit();
+    el.zoomValue.textContent = `${Math.round(viewer.currentScale * 100)}%`;
+    el.zoomValue.title = 'Fit to a reading width';
+    viewer.currentPageNumber = page;
+    // The paragraph you were reading, a third of the way down.
+    pdfApi.paras(page).then((list) => {
+      const p = list.find((q) => q.s <= o && o < q.e) || list.find((q) => q.s >= o);
+      if (p) pdfApi.reveal(page, p);
+    }).catch(() => {});
+    if (!el.findbar.hidden && el.findInput.value) find('');
+    el.page.value = String(page);
+    showPageLine();
+  }
+}
+function showViews() {
+  if (!el.views) return;
+  el.views.hidden = !doc;
+  for (const b of el.views.querySelectorAll('button')) b.setAttribute('aria-checked', String((b.dataset.view === 'text') === textMode));
+}
+if (el.views) {
+  for (const b of el.views.querySelectorAll('button')) {
+    b.addEventListener('click', () => setView(b.dataset.view).catch((err) => showNotice(`The text view could not open: ${err.message}`)));
+  }
+}
+
+// While reading the text view: the page box, the line under the title, the
+// contents and the remembered place follow the scroll.
+function afterTextScroll() {
+  if (document.activeElement !== el.page) el.page.value = String(textView.current());
+  showPageLine();
+  markContents();
+  clearTimeout(placeTimer);
+  placeTimer = setTimeout(() => {
+    if (!textMode) return;
+    api.savePlace({ place: textView.place(), page: textView.current(), part: through(), unit: 'p.', section: sectionNow() });
+  }, 600);
+}
 
 eventBus.on('pagechanging', ({ pageNumber }) => {
   if (document.activeElement !== el.page) el.page.value = String(pageNumber);
@@ -236,11 +335,11 @@ pageLine.className = 'page-line';
 el.title.after(pageLine);
 function showPageLine() {
   if (book) pageLine.textContent = `ch. ${book.current()} / ${book.chapters}`;
-  else if (doc) pageLine.textContent = `p. ${viewer.currentPageNumber} / ${doc.numPages}`;
+  else if (doc) pageLine.textContent = `p. ${pageNow()} / ${doc.numPages}`;
 }
 
 eventBus.on('scalechanging', ({ scale }) => {
-  el.zoomValue.textContent = `${Math.round(scale * 100)}%`;
+  if (!textMode) el.zoomValue.textContent = `${Math.round(scale * 100)}%`;
 });
 
 // How far through, 0 to 1: the thin line under the bar, and Pip's bubble.
@@ -251,6 +350,7 @@ function through() {
 el.container.addEventListener('scroll', () => {
   el.progress.style.width = `${(through() * 100).toFixed(2)}%`;
   if (live) showWhere();
+  if (textMode) afterTextScroll();
   // A book has no viewer to say where you are: the scroll does.
   if (book) {
     if (document.activeElement !== el.page) el.page.value = String(book.current());
@@ -264,6 +364,7 @@ el.container.addEventListener('scroll', () => {
 // Where you are, remembered per file, a moment after you stop scrolling.
 let placeTimer = null;
 eventBus.on('updateviewarea', ({ location }) => {
+  if (textMode) return;
   clearTimeout(placeTimer);
   placeTimer = setTimeout(() => {
     if (!location || !location.pdfOpenParams) return;
@@ -346,6 +447,8 @@ api.onDocument(async (incoming) => {
       iccUrl: '/node_modules/pdfjs-dist/iccs/',
       useWorkerFetch: false,
       enableHWA: true,
+      // Font names, so the text view knows italic and bold.
+      fontExtraProperties: true,
     }).promise;
   } catch (err) {
     showNotice(`This PDF cannot be read: ${err.message}`, 0);
@@ -381,8 +484,12 @@ api.onDocument(async (incoming) => {
   linkService.setDocument(doc);
   pdfContents(doc).then(setContents);
   const text = pdfText({ doc, viewer, container: el.container });
+  pdfApi = text;
+  // The text view's running head: the document's own title, when it is a real one.
+  runningHead = named && !/^project \d+$|ebook cover|canva|^document\d*$/i.test(title) ? title : '';
   marks.load(memo.marks, text);
   listening.attach(text, { speed: memo.speed });
+  showViews();
   showPageLine();
   window.__readerReady = true;
   ready();
@@ -436,7 +543,8 @@ async function pdfContents(pdf) {
     where: item.where,
     label: item.where ? String(item.where) : '',
     go: () => {
-      if (item.dest) linkService.goToDestination(item.dest);
+      if (textMode && item.where) textView.goTo(item.where);
+      else if (item.dest) linkService.goToDestination(item.dest);
       else if (item.url) window.open(item.url, '_blank');
     },
   }));
@@ -549,7 +657,7 @@ function showWhere() {
     return;
   }
   if (!doc) return;
-  where.page.textContent = `Page ${viewer.currentPageNumber}`;
+  where.page.textContent = `Page ${pageNow()}`;
   where.rest.textContent = ` of ${doc.numPages} · ${Math.round(through() * 100)}% through`;
 }
 function bold(text) {
@@ -558,13 +666,14 @@ function bold(text) {
   return b;
 }
 function greet() {
-  const at = book ? book.current() : viewer.currentPageNumber;
+  const at = book ? book.current() : pageNow();
   if (!place || (at <= 1 && el.container.scrollTop < 200)) return;
   const top = document.createElement('button');
   top.type = 'button';
   top.textContent = 'From the top';
   top.addEventListener('click', () => {
-    if (!book) viewer.currentPageNumber = 1;
+    if (textMode) textView.goTo(1);
+    else if (!book) viewer.currentPageNumber = 1;
     el.container.scrollTop = 0;
     el.say.hidden = true;
   });
@@ -585,6 +694,10 @@ eventBus.on('pagechanging', () => { if (live) showWhere(); });
 const zoom = (factor) => {
   if (book) {
     el.zoomValue.textContent = `${Math.round(book.zoom(factor) * 100)}%`;
+    return;
+  }
+  if (textMode) {
+    el.zoomValue.textContent = `${Math.round(textView.zoom(factor) * 100)}%`;
     return;
   }
   fitting = false;
@@ -615,10 +728,13 @@ el.page.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter') return;
   const n = Number(el.page.value);
   if (book && Number.isInteger(n) && n >= 1 && n <= book.chapters) book.goTo(n);
-  else if (doc && Number.isInteger(n) && n >= 1 && n <= doc.numPages) viewer.currentPageNumber = n;
+  else if (doc && Number.isInteger(n) && n >= 1 && n <= doc.numPages) {
+    if (textMode) textView.goTo(n);
+    else viewer.currentPageNumber = n;
+  }
   el.page.blur();
 });
-el.page.addEventListener('blur', () => { el.page.value = String(book ? book.current() : viewer.currentPageNumber || ''); });
+el.page.addEventListener('blur', () => { el.page.value = String(book ? book.current() : (doc && pageNow()) || ''); });
 
 // Pinch on a trackpad arrives as Ctrl + wheel.
 el.container.addEventListener('wheel', (event) => {
@@ -637,12 +753,17 @@ function openFind() {
 function closeFind() {
   el.findbar.hidden = true;
   if (book) book.findClose();
+  else if (textMode) textView.findClose();
   else eventBus.dispatch('findbarclose', { source: null });
   el.container.focus();
 }
 function find(type, findPrevious = false) {
   if (book) {
     showCount(book.find(el.findInput.value, type === 'again', findPrevious));
+    return;
+  }
+  if (textMode) {
+    showCount(textView.find(el.findInput.value, type === 'again', findPrevious));
     return;
   }
   eventBus.dispatch('find', {
@@ -752,6 +873,7 @@ function openMore() {
           setInk(name);
           api.setInk(ink);
           if (isNight()) darkener.refresh();
+          refreshText();
         }
         sheet.close();
       },
@@ -768,8 +890,9 @@ function openMore() {
     inks,
     h('div', { class: 'sheet-list' },
       contents.length ? row('i-contents', 'Contents', current >= 0 ? tidyTitle(contents[current].title).title : '', () => toggleContents(true)) : null,
+      doc ? row('i-text', textMode ? 'Read as pages' : 'Read as text', textMode ? 'The PDF as it is drawn' : 'In the reader’s own type', () => setView(textMode ? 'page' : 'text')) : null,
       row('i-find', 'Find in document', '', openFind),
-      h('div', { class: 'sheet-row sheet-zoom' }, icon('i-text'), h('span', { text: book ? 'Type size' : 'Page size' }),
+      h('div', { class: 'sheet-row sheet-zoom' }, icon('i-text'), h('span', { text: book || textMode ? 'Type size' : 'Page size' }),
         h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Smaller', onclick: step(1 / 1.2) }, icon('i-zoom-out')),
         sizeValue,
         h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Larger', onclick: step(1.2) }, icon('i-zoom-in')),
@@ -787,7 +910,7 @@ function openMore() {
 {
   let pinch = null;
   const spread = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-  const target = () => (book ? book.article : el.viewer);
+  const target = () => (book ? book.article : textMode ? textView.article : el.viewer);
   el.container.addEventListener('touchstart', (event) => {
     if (event.touches.length !== 2 || (!doc && !book)) return;
     const [a, b] = event.touches;
@@ -807,7 +930,7 @@ function openMore() {
     pinch = null;
     target().style.transform = '';
     if (Math.abs(scale - 1) < 0.04) return;
-    if (book) zoom(scale);
+    if (book || textMode) zoom(scale);
     else {
       fitting = false;
       const r = el.container.getBoundingClientRect();
@@ -868,7 +991,7 @@ function openExport() {
   }
   if (exporting) return;
   const n = doc.numPages;
-  const here = viewer.currentPageNumber;
+  const here = pageNow();
   const ranges = [{ label: 'Whole document', from: 1, to: n }];
   const at = contents.length ? currentIndex() : -1;
   if (at >= 0 && contents[at].where) {

@@ -20,7 +20,7 @@ export function createListening({ api, speech, container, el, notice, isNight, e
   // watches the pointer, which a touch screen would take for a hover menu.
   if (!enabled) {
     const none = () => {};
-    return { attach: async () => {}, decoratePage: none, redrawn: none, readFrom: none, speak: none, stop: none };
+    return { attach: async () => {}, decoratePage: none, use: none, redrawn: none, readFrom: none, speak: none, stop: none };
   }
   let text = null;
   let names = {};
@@ -276,6 +276,7 @@ export function createListening({ api, speech, container, el, notice, isNight, e
   });
 
   function blockUnder(event) {
+    if (text.kind === 'reflow') return text.blockAt(event.target);
     const page = event.target.closest && event.target.closest('.page');
     if (page) return { b: Number(page.dataset.pageNumber) };
     const section = event.target.closest && event.target.closest('.book .chapter');
@@ -324,6 +325,13 @@ export function createListening({ api, speech, container, el, notice, isNight, e
       if (await speech.available()) speech.warm();
     },
     decoratePage,
+    // The same document in another view: the voice reads on where it was.
+    use(textApi) {
+      text = textApi;
+      hidePara();
+      showStart(null);
+      light();
+    },
     // A page drew again: its lit sentence comes back.
     redrawn(b) {
       if (spoken && spoken.b === b) light();

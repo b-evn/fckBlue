@@ -44,6 +44,21 @@ A white page is mostly lit pixels. The same text light on dark gives off a fract
 
 The **Night Reader** opens PDFs and EPUB books on warm dark paper, in Ember, red, amber or sepia. Photos keep their colours; plots, scans and line art darken with the text. It keeps your place, contents and marks. Drop a PDF, a book or a link on Pip to open it.
 
+### Text view
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/text-light.png">
+  <img alt="The same README page twice in the Night Reader: on the left as the PDF draws it, on the right as text, in Newsreader with a Fraunces heading, larger and on the same dark paper." src="docs/text-dark.png">
+</picture>
+
+**Page / Text** in the bar sets a PDF as running text in the reader's own type, Newsreader with Fraunces titles, on the same paper and at any size.
+
+- Paragraphs run on across pages. Running heads, page numbers and proof line numbers drop out.
+- Headings, quotes, tables and a transcript's speakers each get their own style. Italics stay.
+- Notes sit in the margin beside their line, or open under it on a phone.
+- A scan, a plate or a data table stays as the page itself, darkened like the page view.
+- Every word keeps its page, so marks, your place and the voice carry over between Page and Text. Books use the same type.
+
 For sites, [Dark Reader](https://darkreader.org) with *Automation › System color scheme* follows Dark appearance at night.
 
 ## Listening

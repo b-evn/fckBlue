@@ -42,6 +42,7 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
   // the marked words lie: pdf.js's text is transparent, so a highlight's
   // underline or wave drawn on the text itself would not show.
   function layerOf(root) {
+    if (text.layerFor) return text.layerFor(root);
     const host = text.kind === 'pdf' ? root.closest('.page') : root;
     if (!host) return null;
     let layer = host.querySelector(':scope > .mark-layer');
@@ -386,16 +387,33 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
     openFor(spans, new DOMRect(event.clientX, event.clientY, 1, 1));
   }, true);
 
+  // A book or the text view reflows as the window or the type size changes.
+  const watched = new WeakSet();
+  let reflowTimer = null;
+  const reflowed = new ResizeObserver(() => { clearTimeout(reflowTimer); reflowTimer = setTimeout(drawAll, 80); });
+  function watchReflow() {
+    let host = null;
+    if (text.kind === 'reflow') host = text.host;
+    else if (text.kind === 'book') host = text.root(text.first).parentElement;
+    if (host && !watched.has(host)) {
+      watched.add(host);
+      reflowed.observe(host);
+    }
+  }
+
   return {
     load(list, textApi) {
       text = textApi;
       marks = Array.isArray(list) ? list.filter((m) => m && KINDS[m.kind]) : [];
       drawAll();
-      // A book reflows as the window or the type size changes.
-      if (text.kind === 'book') {
-        let timer = null;
-        new ResizeObserver(() => { clearTimeout(timer); timer = setTimeout(drawAll, 80); }).observe(text.root(text.first).parentElement);
-      }
+      watchReflow();
+    },
+    // The same document in another view (the text view, or back to its pages):
+    // the same marks, drawn where that view has the words.
+    use(textApi) {
+      text = textApi;
+      watchReflow();
+      drawAll();
     },
     draw,
     drawAll,
