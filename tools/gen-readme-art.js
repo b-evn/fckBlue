@@ -14,6 +14,7 @@ if (typeof electron === 'string') {
   process.exit(run.status ?? 1);
 }
 const { app, BrowserWindow, nativeTheme } = electron;
+require('./background');
 const { pathToFileURL } = require('url');
 const { marked } = require('marked');
 const UPNG = require('upng-js');

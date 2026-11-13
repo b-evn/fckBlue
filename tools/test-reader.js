@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { app } = require('electron');
+require('./background');
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'fckblue-reader-test-'));
 app.setPath('userData', sandbox);

@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { app, dialog } = require('electron');
+require('./background');
 const { unzipSync, strFromU8 } = require('fflate');
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'fckblue-articles-test-'));

@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { app } = require('electron');
+require('./background');
 
 const sandbox = path.join(os.tmpdir(), 'fckblue-web');
 fs.mkdirSync(sandbox, { recursive: true });

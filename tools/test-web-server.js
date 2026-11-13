@@ -8,6 +8,7 @@ const path = require('path');
 const http = require('http');
 const https = require('https');
 const { app } = require('electron');
+require('./background');
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'fckblue-web-test-'));
 app.setPath('userData', sandbox);

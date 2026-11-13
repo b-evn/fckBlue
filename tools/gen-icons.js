@@ -16,6 +16,7 @@ if (typeof electron === 'string') {
   process.exit(run.status ?? 1);
 }
 const { app, BrowserWindow } = electron;
+require('./background');
 
 const root = path.join(__dirname, '..');
 
