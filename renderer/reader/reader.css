@@ -299,6 +299,11 @@ body.night .annotationLayer .linkAnnotation > a:hover { background: color-mix(in
 /* books: one long sheet of the chapters, in a book face ---------------------------------- */
 
 body.book-mode #viewer { display: none; }
+/* A web article: time left where the page box would be, and the line under its
+   title quieter than the text. */
+body.article-mode #page { display: none; }
+body.article-mode #count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+body.article-mode .book .chapter > header > p { font-size: 0.86em; opacity: 0.7; margin: -0.2em 0 2em; }
 .book {
   --book-paper: #F6F0E6;
   --book-ink: #221C17;

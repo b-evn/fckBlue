@@ -457,7 +457,7 @@ function renderBrightness() {
 
 // --- reading ----------------------------------------------------------------
 
-const KIND_ICON = { pdf: '#i-page', epub: '#i-book', link: '#i-fetched' };
+const KIND_ICON = { pdf: '#i-page', epub: '#i-book', article: '#i-article', link: '#i-fetched' };
 const iconFor = (item) => KIND_ICON[item.from === 'link' ? 'link' : item.kind] || KIND_ICON.pdf;
 
 // When you last read it, the way you would say it.
@@ -569,7 +569,7 @@ function renderReading() {
   // The empty shelf says how to fill it already.
   const phones = state.reading.phone && state.reading.phone.on && state.reading.phone.devices.length;
   const kept = phones ? `Kept on this ${MAC ? 'Mac' : 'PC'} and your paired ${phones === 1 ? 'phone' : 'phones'}.` : `Kept on this ${MAC ? 'Mac' : 'PC'} only.`;
-  el.readingFoot.textContent = shelf.length ? `Drop a PDF, a book or a link anywhere here. ${kept}` : kept;
+  el.readingFoot.textContent = shelf.length ? `Drop or paste a PDF, a book or a link anywhere here. ${kept}` : kept;
   el.forgetAll.hidden = !shelf.length;
   renderPhone(state.reading.phone);
 }
@@ -985,6 +985,19 @@ document.addEventListener('pointerdown', hideTip);
 document.addEventListener('scroll', hideTip, true);
 window.addEventListener('blur', hideTip);
 
+// A link, to a PDF, a book or an article, opens in the reader; reading a web
+// page for its article takes a moment, so the window says it is on it.
+function readLink(link) {
+  let host = '';
+  try {
+    host = new URL(link).hostname.replace(/^www\./, '');
+  } catch {
+    return;
+  }
+  api.readLink(link);
+  showToast(`Opening ${host}…`);
+}
+
 // A PDF or EPUB dropped anywhere on the window opens in the reader, as does a
 // link to one. Pip leans in while something is held over the window.
 document.addEventListener('dragover', (event) => {
@@ -1000,7 +1013,16 @@ document.addEventListener('drop', (event) => {
   const files = [...event.dataTransfer.files].filter((f) => /\.(pdf|epub)$/i.test(f.name));
   for (const file of files) api.readDropped(file);
   const link = event.dataTransfer.getData('text/uri-list');
-  if (!files.length && link) api.readLink(link.split('\n')[0].trim());
+  if (!files.length && link) readLink(link.split('\n')[0].trim());
+});
+
+// And a link pasted anywhere but into a field.
+document.addEventListener('paste', (event) => {
+  if (event.target.closest && event.target.closest('input, textarea, [contenteditable]')) return;
+  const text = (event.clipboardData.getData('text/plain') || '').trim();
+  if (!/^https?:\/\/\S+$/i.test(text)) return;
+  event.preventDefault();
+  readLink(text);
 });
 
 $('minimize').addEventListener('click', () => api.minimize());

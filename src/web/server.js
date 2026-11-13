@@ -418,6 +418,22 @@ async function api(req, res, url) {
     return send(res, 200, opened({ file, fetched: true, source: link, kind, name: path.basename(file) }));
   }
 
+  // A link saved on the phone for later. An article is read here and kept,
+  // and on the shelf at once; a PDF or a book waits there by its link.
+  if (route === '/save' && req.method === 'POST') {
+    const { url: link } = await readJson(req);
+    if (typeof link !== 'string' || link.length > 4000 || !/^https?:\/\/[^\s]+$/i.test(link)) return send(res, 400, { error: 'That is not a web link.' });
+    return send(res, 200, await reader.saveLink(link));
+  }
+
+  // What is remembered about a document, without counting as reading it: for
+  // the phone to take an article along with its place.
+  if (route === '/memo') {
+    const key = url.searchParams.get('key') || '';
+    if (!reader.sourceOf(key)) return send(res, 404, { error: 'That is no longer on the shelf.' });
+    return send(res, 200, reader.memo(key));
+  }
+
   // The phone has read the document and says what it is.
   if (route === '/identify' && req.method === 'POST') {
     const body = await readJson(req);

@@ -14,11 +14,15 @@ const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 const { app, BrowserWindow, Menu, protocol, net, ipcMain, dialog, shell, screen, powerSaveBlocker } = require('electron');
 const voice = require('./voice');
+const article = require('./article');
+const { isHtml, hashOf, cleanUrl } = require('./article-epub');
 
 const SCHEME = 'fckblue';
 const ROOT = path.join(__dirname, '..');
 const SERVED = [
   'renderer/reader/',
+  'renderer/article/',
+  'node_modules/@mozilla/readability/',
   'node_modules/pdfjs-dist/build/',
   'node_modules/pdfjs-dist/web/',
   'node_modules/pdfjs-dist/cmaps/',
@@ -30,7 +34,7 @@ const TYPES = {
   '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.js': 'text/javascript',
   '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json',
   '.xhtml': 'application/xhtml+xml', '.htm': 'text/html', '.xml': 'application/xml', '.opf': 'application/xml',
-  '.ncx': 'application/xml', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.woff2': 'font/woff2', '.txt': 'text/plain',
+  '.ncx': 'application/xml', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif', '.woff2': 'font/woff2', '.txt': 'text/plain',
 };
 
 // Open books, unzipped: token -> (path inside the book -> bytes). They are served
@@ -80,6 +84,8 @@ const INKS = ['ember', 'red', 'amber', 'sepia'];
 const SPEEDS = [0.85, 1, 1.15, 1.3, 1.5];
 let memory = { files: [], ink: 'ember', speed: 1 };
 
+// Whether there was a remembered state to read: articles are only pruned
+// against a memory that was really there.
 function loadMemory() {
   stateFile = path.join(app.getPath('userData'), 'reader.json');
   try {
@@ -89,8 +95,10 @@ function loadMemory() {
       ink: INKS.includes(raw.ink) ? raw.ink : 'ember',
       speed: SPEEDS.includes(raw.speed) ? raw.speed : 1,
     };
+    return true;
   } catch {
     memory = { files: [], ink: 'ember', speed: 1 };
+    return false;
   }
 }
 
@@ -130,23 +138,32 @@ function keyFor(file, stat) {
 
 const clip = (text, max) => (typeof text === 'string' ? text.trim().slice(0, max) : '');
 
+// A link saved for later before anything had read it (from the phone, say) is
+// on the shelf by its address until then.
+const linkKey = (link) => `link:${hashOf(link)}`;
+
 function identify(entry, { id, title, author, pages }) {
   const key = `doc:${String(id).slice(0, 96)}`;
   const known = memory.files.find((f) => f.key === key);
-  const old = !known && memory.files.find((f) => f.key === entry.pathKey);
+  const old = !known && memory.files.find((f) => f.key === entry.pathKey || (entry.source && f.key === linkKey(entry.source)));
   if (old) memory.files = memory.files.filter((f) => f !== old);
+  // A saved link that turns out to be something already on the shelf goes.
+  if (known && entry.source) memory.files = memory.files.filter((f) => f.key !== linkKey(entry.source));
   entry.key = key;
+  const kept = article.isArticleFile(entry.file);
   remember(key, {
-    ...(old ? { place: old.place, images: old.images } : {}),
+    ...(old ? { place: old.place, images: old.images, marks: old.marks, marksAt: old.marksAt } : {}),
     title: clip(title, 200),
     author: clip(author, 120),
     kind: entry.kind,
     pages: Number.isInteger(pages) ? pages : null,
     // A fetched copy lives in temp and is gone at quit, so what is kept is the
     // link, fetched again when you come back to it. A copy you have on disk too
-    // stays where it was.
-    path: entry.fetched ? (known && known.path) || null : entry.file,
-    ...(entry.source ? { source: entry.source } : {}),
+    // stays where it was, and so does an article's own kept copy.
+    path: kept ? entry.file : entry.fetched ? (known && known.path) || null : entry.file,
+    // An article keeps the address it says is its own.
+    ...(entry.source && !kept ? { source: entry.source } : {}),
+    ...(kept ? { article: true } : {}),
     at: Date.now(),
   });
   return remembered(key);
@@ -182,8 +199,9 @@ function shelf(count = 40) {
     .map((f) => ({
       key: f.key,
       title: f.title || (f.path ? path.basename(f.path).replace(/\.(pdf|epub)$/i, '') : hostOf(f.source)),
-      author: f.author || '',
-      kind: f.kind || (f.unit === 'ch.' ? 'epub' : 'pdf'),
+      author: f.author || f.site || '',
+      // How it shows: an article is a book underneath, but not to look at.
+      kind: f.article ? 'article' : f.kind || (f.unit === 'ch.' ? 'epub' : 'pdf'),
       from: f.path && fs.existsSync(f.path) ? 'file' : 'link',
       host: f.source ? hostOf(f.source) : '',
       path: f.path || null,
@@ -260,11 +278,50 @@ function safeName(name, kind = 'pdf') {
   return base.toLowerCase().endsWith(ext) ? base : `${base}${ext}`;
 }
 
+// The kept copy of an article already saved from this address, if there is one.
+function keptArticle(link) {
+  const clean = cleanUrl(link);
+  const f = memory.files.find((x) => x.article && x.path && (cleanUrl(x.source) === clean || cleanUrl(x.link) === clean));
+  return f && fs.existsSync(f.path) ? f : null;
+}
+
+// An article found in a web page goes on the shelf at once, before any window
+// reads it: a link saved from the phone is waiting there tonight.
+async function saveArticle(bytes, contentType, landed, link) {
+  const saved = await article.save(bytes, {
+    contentType,
+    url: landed,
+    // A copy something remembers is the one marks were made in: kept as it is.
+    keep: (_hash, file) => memory.files.some((f) => f.path && path.resolve(f.path) === path.resolve(file)),
+  });
+  const { meta } = saved;
+  const key = `doc:epub:${meta.id}`;
+  remember(key, {
+    title: clip(meta.title, 200),
+    author: clip(meta.author || meta.site, 120),
+    site: clip(meta.site, 80),
+    kind: 'epub',
+    article: true,
+    pages: null,
+    path: saved.file,
+    source: meta.source,
+    link: cleanUrl(link) === cleanUrl(meta.source) ? undefined : link,
+    at: Date.now(),
+  });
+  memory.files = memory.files.filter((f) => f.key !== linkKey(link));
+  return saved.file;
+}
+
 // Redirects are followed by Chromium itself, which only ever follows them to
 // web addresses: net.fetch with manual redirects never answers in Electron's
 // main process, which left every redirecting link (Project Gutenberg's, say) to
 // time out.
-async function fetchPdf(link) {
+//
+// A PDF or a book lands in temp; a web page is read for its article, which is
+// kept (article.js). Either way, the file to open comes back.
+async function fetchLink(link) {
+  const kept = keptArticle(link);
+  if (kept) return kept.path;
   let url;
   try {
     url = new URL(link);
@@ -292,7 +349,11 @@ async function fetchPdf(link) {
     }
     const bytes = Buffer.concat(chunks);
     const kind = kindOf(bytes);
-    if (!kind) throw new Error('That link is not a PDF or an EPUB book.');
+    if (!kind) {
+      const type = response.headers.get('content-type') || '';
+      if (!isHtml(bytes, type)) throw new Error('That link is not a web page, a PDF or an EPUB book.');
+      return await saveArticle(bytes, type, landed.toString(), link);
+    }
     const fromHeader = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(response.headers.get('content-disposition') || '');
     const name = safeName(fromHeader ? decodeURIComponent(fromHeader[1]) : path.basename(landed.pathname), kind);
     fs.mkdirSync(tempDir(), { recursive: true });
@@ -375,12 +436,15 @@ async function open(file, { fetched = false, source = null, hidden = false } = {
     }
   }
 
+  // An article's file is named for its address; it is called by its title.
+  const kept = article.isArticleFile(file) ? memory.files.find((f) => f.article && f.path && path.resolve(f.path) === path.resolve(file)) : null;
+  const name = kept ? `${clip(kept.title, 120) || hostOf(kept.source)}.epub` : path.basename(file);
   const win = new BrowserWindow({
     ...placeWindow(),
     minWidth: 420,
     minHeight: 360,
     show: false,
-    title: path.basename(file).replace(/\.(pdf|epub)$/i, ''),
+    title: name.replace(/\.(pdf|epub)$/i, ''),
     backgroundColor: DESK,
     // The page draws its own bar. On a Mac the traffic lights sit inside it; on
     // Windows the bar draws its own minimize, maximize and close.
@@ -398,8 +462,8 @@ async function open(file, { fetched = false, source = null, hidden = false } = {
   if (!MAC) win.removeMenu();
   const id = win.webContents.id;
   const book = doc.kind === 'epub' ? unpackBook(doc.bytes) : null;
-  windows.set(id, { win, file, pathKey, key: null, fetched, source, kind: doc.kind });
-  if (!fetched) app.addRecentDocument(file);
+  windows.set(id, { win, file, pathKey, key: null, fetched, source: kept ? kept.source : source, kind: doc.kind, article: !!kept });
+  if (!fetched && !kept) app.addRecentDocument(file);
   // fckBlue lives in the menu bar, but a document is something you switch to:
   // while a reader is open, fckBlue has a Dock icon and a place in ⌘-Tab.
   if (MAC && !hidden && app.dock) app.dock.show();
@@ -428,7 +492,7 @@ async function open(file, { fetched = false, source = null, hidden = false } = {
   // asynchronously, so a send on did-finish-load could arrive to nobody.
   windows.get(id).send = () => {
     win.webContents.send('reader:document', {
-      name: path.basename(file),
+      name,
       kind: doc.kind,
       // A PDF travels as bytes; a book is read from its unpacked files.
       bytes: doc.kind === 'pdf' ? doc.bytes : null,
@@ -443,7 +507,9 @@ async function open(file, { fetched = false, source = null, hidden = false } = {
 
 async function openLink(link, { hidden = false } = {}) {
   try {
-    return open(await fetchPdf(link), { fetched: true, source: link, hidden });
+    const file = await fetchLink(link);
+    if (article.isArticleFile(file)) return open(file, { hidden });
+    return open(file, { fetched: true, source: link, hidden });
   } catch (err) {
     dialog.showErrorBox('fckBlue cannot open this link', err.message);
     return null;
@@ -493,6 +559,11 @@ function saveToDownloads(bytes, fileName) {
 const defaults = require('./reader-default');
 
 async function openIn(entry) {
+  // An article's other app is the browser, at the page it came from.
+  if (entry.article) {
+    if (entry.source) shell.openExternal(entry.source);
+    return { saved: false, file: entry.file };
+  }
   let { file } = entry;
   let saved = false;
   if (entry.fetched) ({ file, saved } = keepInDownloads(file));
@@ -697,11 +768,11 @@ function registerIpc() {
     const menu = Menu.buildFromTemplate([
       { label: 'Save as night PDF…', enabled: entry.kind === 'pdf', click: () => event.sender.send('reader:export') },
       { type: 'separator' },
-      { label: 'Open in…', click: async () => {
+      { label: entry.article ? 'Open the web page' : 'Open in…', enabled: !entry.article || !!entry.source, click: async () => {
         const result = await openIn(entry);
         if (result && result.saved) event.sender.send('reader:notice', 'Saved to Downloads');
       } },
-      { label: MAC ? 'Show in Finder' : 'Show in folder', enabled: !entry.fetched, click: () => shell.showItemInFolder(entry.file) },
+      { label: MAC ? 'Show in Finder' : 'Show in folder', enabled: !entry.fetched && !entry.article, click: () => shell.showItemInFolder(entry.file) },
     ]);
     menu.popup({ window: entry.win });
   });
@@ -716,6 +787,24 @@ function sourceOf(key) {
   if (f.path && fs.existsSync(f.path)) return { file: f.path, fetched: false, source: f.source || null, kind: f.kind || null };
   if (f.source) return { file: null, fetched: true, source: f.source, kind: f.kind || null };
   return null;
+}
+
+// A link saved from the phone, for later: an article is kept and on the shelf
+// at once; a PDF or a book is on the shelf by its link until it is first read.
+async function saveLink(link) {
+  const file = await fetchLink(link);
+  const known = memory.files.find((f) => f.path && path.resolve(f.path) === path.resolve(file));
+  if (known && known.article) return { key: known.key, kind: 'article', title: known.title };
+  const { kind } = await readDoc(file);
+  const already = memory.files.find((f) => f.source === link && f.key.startsWith('doc:'));
+  if (already) {
+    remember(already.key, { at: Date.now() });
+    return { key: already.key, kind, title: already.title };
+  }
+  const key = linkKey(link);
+  const title = clip(path.basename(file).replace(/\.(pdf|epub)$/i, ''), 200);
+  remember(key, { title, kind, source: link, path: null, pages: null, at: Date.now() });
+  return { key, kind, title };
 }
 
 // The phone has read a document and says what it is, as a window here would.
@@ -736,7 +825,9 @@ function init(hooks) {
   voice.init({ logPath: path.join(app.getPath('userData'), 'omnivoice.log') });
   if (hooks.onRecents) onRecents = hooks.onRecents;
   serveScheme();
-  loadMemory();
+  // Kept articles nothing remembers are let go, but only against a memory
+  // that was really read: a damaged reader.json must not cost the articles.
+  if (loadMemory()) article.prune(memory.files.map((f) => f.path));
   sweepTemp();
   registerIpc();
 }
@@ -751,6 +842,7 @@ module.exports = {
   setNight: (night) => sendAll('reader:night', night),
   web: {
     sourceOf, identifyFrom, notePlace, noteImage, noteMarks, readDoc, kindOf, saveToDownloads,
-    fetchLink: fetchPdf, MAX_BYTES, speed: () => memory.speed,
+    fetchLink, saveLink, MAX_BYTES, speed: () => memory.speed,
+    memo: (key) => memoOf(remembered(key)),
   },
 };

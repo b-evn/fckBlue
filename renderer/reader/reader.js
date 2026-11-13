@@ -334,13 +334,23 @@ const pageLine = document.createElement('span');
 pageLine.className = 'page-line';
 el.title.after(pageLine);
 function showPageLine() {
-  if (book) pageLine.textContent = `ch. ${book.current()} / ${book.chapters}`;
+  if (book && book.web) {
+    pageLine.textContent = timeLeft();
+    el.count.textContent = timeLeft();
+  } else if (book) pageLine.textContent = `ch. ${book.current()} / ${book.chapters}`;
   else if (doc) pageLine.textContent = `p. ${pageNow()} / ${doc.numPages}`;
 }
 
 eventBus.on('scalechanging', ({ scale }) => {
   if (!textMode) el.zoomValue.textContent = `${Math.round(scale * 100)}%`;
 });
+
+// An article has no pages or chapters to count: what is left of it is time.
+let articleWords = 0;
+function timeLeft() {
+  const minutes = Math.round((articleWords * (1 - through())) / 230);
+  return minutes >= 1 ? `${minutes} min left` : 'Nearly done';
+}
 
 // How far through, 0 to 1: the thin line under the bar, and Pip's bubble.
 function through() {
@@ -357,7 +367,7 @@ el.container.addEventListener('scroll', () => {
     showPageLine();
     markContents();
     clearTimeout(placeTimer);
-    placeTimer = setTimeout(() => api.savePlace({ place: book.place(), page: book.current(), part: through(), unit: 'ch.', section: sectionNow() }), 600);
+    placeTimer = setTimeout(() => api.savePlace({ place: book.place(), page: book.web ? null : book.current(), part: through(), unit: 'ch.', section: sectionNow() }), 600);
   }
 }, { passive: true });
 
@@ -402,9 +412,17 @@ async function openEpub(incoming) {
     el.file.textContent = book.author || incoming.name;
     document.title = book.title;
   }
-  el.count.textContent = `of ${book.chapters}`;
-  el.page.setAttribute('aria-label', 'Chapter');
-  const memo = await api.identify({ id: `epub:${book.id}`, title: book.title || el.title.textContent, author: book.author, pages: book.chapters });
+  if (book.web) {
+    // Where it is from and who wrote it; how long is left where pages would be.
+    document.body.classList.add('article-mode');
+    const site = book.web.site || new URL(book.web.source).hostname.replace(/^www\./, '');
+    el.file.textContent = [site, book.author && book.author.toLowerCase() !== site.toLowerCase() ? book.author : ''].filter(Boolean).join(' · ');
+    articleWords = book.sections.map((x) => x.textContent).join(' ').split(/\s+/).filter(Boolean).length;
+  } else {
+    el.count.textContent = `of ${book.chapters}`;
+    el.page.setAttribute('aria-label', 'Chapter');
+  }
+  const memo = await api.identify({ id: `epub:${book.id}`, title: book.title || el.title.textContent, author: book.author || (book.web ? book.web.site : ''), pages: book.web ? null : book.chapters });
   images = memo.images || {};
   place = memo.place;
   book.rejudge();
@@ -651,6 +669,11 @@ function hideSay() {
 // The live bubble: page and percentage, updated as you scroll.
 const where = { page: document.createElement('b'), rest: document.createElement('span') };
 function showWhere() {
+  if (book && book.web) {
+    where.page.textContent = `${Math.round(through() * 100)}% through`;
+    where.rest.textContent = ` · ${timeLeft()}`;
+    return;
+  }
   if (book) {
     where.page.textContent = `Chapter ${book.current()}`;
     where.rest.textContent = ` of ${book.chapters} · ${Math.round(through() * 100)}% through`;
@@ -677,7 +700,8 @@ function greet() {
     el.container.scrollTop = 0;
     el.say.hidden = true;
   });
-  say(['Back where you were: ', bold(`${book ? 'chapter' : 'page'} ${at}`), top], 6000);
+  const there = book && book.web ? `${Math.round(through() * 100)}% through` : `${book ? 'chapter' : 'page'} ${at}`;
+  say(['Back where you were: ', bold(there), top], 6000);
 }
 el.pip.addEventListener('click', () => {
   if (live) { hideSay(); return; }

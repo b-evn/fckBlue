@@ -49,6 +49,7 @@
     <symbol id="i-close" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></symbol>
     <symbol id="i-open" viewBox="0 0 16 16"><path d="M8 10.75V3.25M5 6.25l3-3 3 3" /><path d="M3.25 9.5v2.25a1.5 1.5 0 0 0 1.5 1.5h6.5a1.5 1.5 0 0 0 1.5-1.5V9.5" /></symbol>
     <symbol id="i-save" viewBox="0 0 16 16"><path d="M8 3.25v7.5M5 7.75l3 3 3-3" /><path d="M3.25 9.5v2.25a1.5 1.5 0 0 0 1.5 1.5h6.5a1.5 1.5 0 0 0 1.5-1.5V9.5" /></symbol>
+    <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.75 9.25a2.5 2.5 0 0 0 3.5 0l2.25-2.25a2.5 2.5 0 0 0-3.5-3.5l-.6.6M9.25 6.75a2.5 2.5 0 0 0-3.5 0L3.5 9a2.5 2.5 0 0 0 3.5 3.5l.6-.6" /></symbol>
     <symbol id="i-share" viewBox="0 0 16 16"><path d="M8 9.75V2.75M5.25 5.25 8 2.5l2.75 2.75" /><path d="M5.5 7.25H4.75a1.5 1.5 0 0 0-1.5 1.5v3.5a1.5 1.5 0 0 0 1.5 1.5h6.5a1.5 1.5 0 0 0 1.5-1.5v-3.5a1.5 1.5 0 0 0-1.5-1.5H10.5" /></symbol>
   </svg>
 
@@ -75,6 +76,10 @@
     </header>
 
     <button class="search" id="search-open" type="button"><svg class="icon" aria-hidden="true"><use href="#i-find" /></svg><span>Find books on archive.org</span></button>
+    <form class="search save-link" id="save-form" autocomplete="off" novalidate>
+      <svg class="icon" aria-hidden="true"><use href="#i-link" /></svg>
+      <input id="save-input" type="url" inputmode="url" enterkeyhint="go" autocapitalize="off" spellcheck="false" placeholder="Paste a link to read tonight" aria-label="A link to keep for reading" />
+    </form>
 
     <aside class="tip" id="tip" hidden>
       <span id="tip-text"></span>
@@ -99,7 +104,7 @@
 
     <h2 class="label" id="lately-label" hidden>Lately</h2>
     <ul class="list" id="list"></ul>
-    <p class="empty" id="empty" hidden>Nothing read yet. Open a PDF or a book, or find one on archive.org.</p>
+    <p class="empty" id="empty" hidden>Nothing read yet. Open a PDF or a book, find one on archive.org, or paste a link to an article.</p>
   </main>
 
   <!-- archive.org. -->

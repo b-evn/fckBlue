@@ -16,6 +16,9 @@ keepFlushing();
 
 let about = null;
 let shelf = [];
+// The PC's shelf as last told, and links saved here that the PC has not read yet.
+let base = [];
+let waitingLinks = [];
 
 function notice(text, ms = 3500) {
   const n = $('notice');
@@ -86,17 +89,46 @@ async function localShelf(base) {
   for (const [key, m] of memos) {
     if (known.has(key) || !kept.has(key) || !m.placeAt) continue;
     items.push({
-      key, title: m.title || m.name || 'Untitled', author: m.author || '', kind: m.kind || 'pdf', page: m.page, pages: m.pages,
+      // An article is a book underneath; its key says which it is.
+      key, title: m.title || m.name || 'Untitled', author: m.author || '', kind: key.startsWith('doc:epub:article:') ? 'article' : m.kind || 'pdf', page: m.page, pages: m.pages,
       section: m.section, part: m.part ?? null, unit: m.unit || 'p.', at: m.placeAt, finished: (m.part ?? 0) >= 0.98, here: true,
     });
   }
   return items.sort((a, b) => b.at - a.at);
 }
 
+const COVERS = { epub: 'book', article: 'article' };
+const coverClass = (kind) => `cover cover-${COVERS[kind] || 'page'}`;
+
 function cover(item) {
   const span = document.createElement('span');
-  span.className = `cover cover-${item.kind === 'epub' ? 'book' : 'page'}`;
+  span.className = coverClass(item.kind);
   return span;
+}
+
+const hostOf = (link) => {
+  try {
+    return new URL(link).hostname.replace(/^www\./, '');
+  } catch {
+    return link;
+  }
+};
+
+// A link saved here while the PC was away: on the shelf, waiting.
+function waitingRow(item) {
+  const li = document.createElement('li');
+  const div = document.createElement('div');
+  div.className = 'row waiting';
+  const text = document.createElement('span');
+  text.className = 't';
+  const title = document.createElement('b');
+  title.textContent = hostOf(item.url);
+  const sub = document.createElement('span');
+  sub.textContent = about && about.online ? 'Being read on the PC…' : 'Saved · the PC reads it when you are home';
+  text.append(title, sub);
+  div.append(cover({ kind: 'article' }), text);
+  li.append(div);
+  return li;
 }
 
 function row(item) {
@@ -133,16 +165,16 @@ function renderShelf() {
   $('continue').hidden = $('continue-label').hidden = !next;
   if (next) {
     $('continue').href = `/read?k=${encodeURIComponent(next.key)}`;
-    $('continue-cover').className = `cover cover-${next.kind === 'epub' ? 'book' : 'page'}`;
+    $('continue-cover').className = coverClass(next.kind);
     $('continue-title').textContent = next.title;
     $('continue-by').textContent = next.author || '';
     $('continue-where').textContent = [whereIn(next), whenRead(next.at)].filter(Boolean).join(' · ');
     $('continue-progress').style.width = `${Math.round((next.part || 0) * 100)}%`;
   }
   const rest = shelf.filter((i) => i !== next);
-  $('list').replaceChildren(...rest.map(row));
-  $('lately-label').hidden = !rest.length;
-  $('empty').hidden = shelf.length > 0;
+  $('list').replaceChildren(...waitingLinks.map(waitingRow), ...rest.map(row));
+  $('lately-label').hidden = !rest.length && !waitingLinks.length;
+  $('empty').hidden = shelf.length + waitingLinks.length > 0;
 }
 
 async function renderStatus() {
@@ -185,7 +217,8 @@ async function refresh() {
   const ink = localStorage.getItem('fckblue-ink') || about.ink;
   setInk(ink);
   renderNight();
-  let base = (await kv.get('shelf')) || [];
+  base = (await kv.get('shelf')) || [];
+  waitingLinks = (await kv.get('links')) || [];
   if (about.online) {
     try {
       await flush();
@@ -205,6 +238,126 @@ async function refresh() {
   renderStatus();
   renderTip();
   if (location.pathname !== '/find') show('shelf-view');
+  if (about.online) {
+    sendLinks();
+    carry();
+  }
+}
+
+// --- links kept for tonight -------------------------------------------------------------------
+
+// What was typed or pasted, as a web address: a bare "example.com/x" is taken
+// to mean https.
+function asLink(text) {
+  const t = text.trim();
+  const withScheme = /^https?:\/\//i.test(t) ? t : /^[\w-]+(\.[\w-]+)+(:\d{1,5})?([/?#]\S*)?$/.test(t) ? `https://${t}` : '';
+  try {
+    const url = new URL(withScheme);
+    return /^https?:$/.test(url.protocol) ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+// To the PC while it answers, which reads the page and keeps the article, on
+// both shelves at once. With the PC away the link waits here.
+$('save-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const link = asLink($('save-input').value);
+  if (!link) {
+    notice('That is not a web link.');
+    return;
+  }
+  $('save-input').blur();
+  $('save-form').classList.add('busy');
+  $('save-input').disabled = true;
+  try {
+    if (about && about.online) {
+      try {
+        const saved = await call('/api/save', { method: 'POST', json: { url: link }, wait: 120000 });
+        $('save-input').value = '';
+        notice(`Kept for tonight: ${saved.title || hostOf(link)}`);
+        await refresh();
+        return;
+      } catch (err) {
+        if (!err.offline) {
+          notice(err.message, 6000);
+          return;
+        }
+        about.online = false;
+      }
+    }
+    waitingLinks = [...waitingLinks.filter((l) => l.url !== link), { url: link, at: Date.now() }];
+    await kv.put('links', waitingLinks);
+    $('save-input').value = '';
+    notice('Saved. The PC reads it when you are home.');
+    renderShelf();
+  } finally {
+    $('save-form').classList.remove('busy');
+    $('save-input').disabled = false;
+  }
+});
+
+// Links saved while away go to the PC, oldest first, once it answers. One
+// that cannot be read is said so and let go.
+let sending = false;
+async function sendLinks() {
+  if (sending || !waitingLinks.length) return;
+  sending = true;
+  let sent = 0;
+  try {
+    for (const item of [...waitingLinks]) {
+      try {
+        await call('/api/save', { method: 'POST', json: { url: item.url }, wait: 120000 });
+        sent++;
+      } catch (err) {
+        if (err.offline || err.unpaired) return;
+        notice(`${hostOf(item.url)} could not be kept: ${err.message}`, 6000);
+      }
+      waitingLinks = waitingLinks.filter((l) => l.url !== item.url);
+      await kv.put('links', waitingLinks);
+    }
+  } finally {
+    sending = false;
+    if (sent) refresh();
+    else renderShelf();
+  }
+}
+
+// Articles not yet read come along to the phone while it is home, so tonight
+// they are here with the PC off. A few at a time, and only while there is room.
+const CARRY = 10;
+const ROOM = 30;
+let carrying = false;
+async function carry() {
+  if (carrying) return;
+  carrying = true;
+  let carried = 0;
+  try {
+    let room = ROOM - (await docs.list()).length;
+    for (const item of shelf.filter((i) => i.kind === 'article' && !i.finished && !i.here).slice(0, CARRY)) {
+      if (room-- <= 0) break;
+      const res = await call(`/api/doc?key=${encodeURIComponent(item.key)}`, { raw: true, wait: 60000 });
+      const blob = await res.blob();
+      const name = `${item.title}.epub`;
+      // Its place and marks so far come along, without counting as reading it.
+      if (!(await memo.get(item.key))) {
+        const known = await call(`/api/memo?key=${encodeURIComponent(item.key)}`);
+        await memo.put(item.key, { ...known, key: item.key, title: item.title, author: item.author, pages: null, kind: 'epub', name });
+      }
+      await docs.put(item.key, { blob, kind: 'epub', name });
+      carried++;
+    }
+  } catch {
+    /* the PC went away, or the phone is full: next time */
+  } finally {
+    carrying = false;
+  }
+  if (carried) {
+    shelf = await localShelf(base);
+    renderShelf();
+    renderStatus();
+  }
 }
 
 onFlushed(() => renderStatus());

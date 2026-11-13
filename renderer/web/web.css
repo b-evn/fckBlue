@@ -111,6 +111,10 @@ body:not(.night) .lantern { opacity: 0.25; }
 .search input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; outline: none; font-size: 16px; }
 .search input::placeholder { color: var(--faint); }
 .search input::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.6); }
+/* A link kept for tonight: a field at rest, a field in use once touched. */
+.save-link { margin-top: 10px; cursor: text; }
+.save-link:focus-within { background: var(--raised-strong); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.save-link.busy { opacity: 0.55; }
 
 .tip {
   display: flex; align-items: center; gap: 8px;
@@ -131,6 +135,11 @@ body:not(.night) .lantern { opacity: 0.25; }
   box-shadow: 0 7px 0 color-mix(in srgb, var(--ink) 50%, transparent), 0 14px 0 color-mix(in srgb, var(--ink) 50%, transparent), 0 21px 0 color-mix(in srgb, var(--ink) 35%, transparent);
 }
 .cover-book::after { content: ""; position: absolute; left: 4px; top: 0; bottom: 0; width: 1px; background: var(--line-strong); }
+/* An article: a page under a site's band. */
+.cover-article::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px; background: color-mix(in srgb, var(--ink) 28%, transparent); }
+body:not(.night) .cover-article::after { background: #B7AEA4; }
+.cover-article::before { top: 15px; }
+.row .cover-article::before { top: 11px; }
 body:not(.night) .cover { background: #F2EBE0; }
 body:not(.night) .cover::before { background: #3A332D; box-shadow: 0 7px 0 #8C8278, 0 14px 0 #8C8278, 0 21px 0 #B7AEA4; }
 
@@ -166,7 +175,7 @@ body:not(.night) .progress i { background: var(--muted); box-shadow: none; }
 .row .t b { display: block; overflow: hidden; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
 .row .t span { display: block; overflow: hidden; color: var(--faint); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
 .row .pct { color: var(--faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.row.away { opacity: 0.4; }
+.row.away, .row.waiting { opacity: 0.4; }
 li[data-finished] .row { opacity: 0.5; }
 .empty { color: var(--faint); text-align: center; margin: 28px 12px; }
 

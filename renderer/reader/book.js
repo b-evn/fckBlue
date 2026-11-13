@@ -41,7 +41,7 @@ function resolve(fromFile, href) {
   return { path: decodeURIComponent(url.pathname.slice(1)), frag: decodeURIComponent(url.hash.slice(1)) };
 }
 
-const IMAGE_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
+const IMAGE_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml' };
 
 export async function openBook({ token, files = null, container, overrideFor }) {
   const base = `/book/${token}/`;
@@ -80,6 +80,11 @@ export async function openBook({ token, files = null, container, overrideFor }) 
   const author = text(firstNS(opf, 'creator'));
   const uid = opf.documentElement.getAttribute('unique-identifier');
   const identifier = text((uid && opf.getElementById(uid)) || firstNS(opf, 'identifier')) || `${title}|${author}`;
+  // A web article kept by fckBlue says so, and where it came from.
+  const source = text(firstNS(opf, 'source'));
+  const webArticle = text(firstNS(opf, 'type')) === 'article' && /^https?:/i.test(source)
+    ? { source, site: text(firstNS(opf, 'publisher')) }
+    : null;
 
   const manifest = new Map();
   for (const item of allNS(opf, 'item')) {
@@ -373,6 +378,8 @@ export async function openBook({ token, files = null, container, overrideFor }) 
     title,
     author,
     id: identifier,
+    // A web article: where it came from, and the site's name.
+    web: webArticle,
     chapters: units.length,
     contents: toc,
     // The chapters as laid out, for reading aloud and marks.

@@ -628,6 +628,11 @@ function createTray() {
   if (MAC) tray.on('right-click', () => tray.popUpContextMenu(trayMenu));
   // A PDF dropped on Pip in the menu bar opens in the reader.
   if (MAC) tray.on('drop-files', (_event, files) => files.forEach(reader.openAny));
+  // And a link: a PDF, a book, or a web page read for its article.
+  if (MAC) tray.on('drop-text', (_event, text) => {
+    const link = String(text || '').trim().split(/\s+/)[0];
+    if (/^https?:\/\//i.test(link)) reader.openAny(link);
+  });
   syncTray();
 }
 

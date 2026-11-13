@@ -42,7 +42,7 @@ A white page is mostly lit pixels. The same text light on dark gives off a fract
   <img alt="A slider sweeps across this README, opened as a PDF in the Night Reader: black text on white by day, coral text on warm dark paper at night, the pictures in colour on both sides." src="docs/reading-dark.png">
 </picture>
 
-The **Night Reader** opens PDFs and EPUB books on warm dark paper, in Ember, red, amber or sepia. Photos keep their colours; plots, scans and line art darken with the text. It keeps your place, contents and marks. Drop a PDF, a book or a link on Pip to open it.
+The **Night Reader** opens PDFs, EPUB books and web articles on warm dark paper, in Ember, red, amber or sepia. Photos keep their colours; plots, scans and line art darken with the text. It keeps your place, contents and marks. Drop a PDF, a book or a link on Pip to open it.
 
 ### Text view
 
@@ -59,7 +59,16 @@ The **Night Reader** opens PDFs and EPUB books on warm dark paper, in Ember, red
 - A scan, a plate or a data table stays as the page itself, darkened like the page view.
 - Every word keeps its page, so marks, your place and the voice carry over between Page and Text. Books use the same type.
 
-For sites, [Dark Reader](https://darkreader.org) with *Automation › System color scheme* follows Dark appearance at night.
+### Web articles
+
+A link to a web page opens as its article: the text and pictures, without menus, ads or scripts, in the reader's own type. Drop it on Pip, paste it into the window, or paste it on your phone.
+
+- fckBlue keeps its own copy, so it reads offline and your marks stay put if the site changes the page.
+- The bar shows the minutes left instead of pages.
+- Saved by day, waiting on the phone at night: unread articles go to your phone while it is home.
+- The article is found by [Readability](https://github.com/mozilla/readability), the engine behind Firefox's reader view, on your own machine. Pages that build themselves with scripts or sit behind a login stay out of reach.
+
+For whole sites, [Dark Reader](https://darkreader.org) with *Automation › System color scheme* follows Dark appearance at night.
 
 ## Listening
 
@@ -90,6 +99,7 @@ The Night Reader on your phone, served by the PC over your Wi-Fi. Places and mar
 
 - **Pair once:** switch on **Read on your phone** in the **Reading** tab and scan the code. Trust fckBlue's certificate, add it to the Home Screen, and it reads with the PC off.
 - **Find books** on archive.org, in the Reading tab or on the phone, even with the PC off. The book reaches the PC when you are home.
+- **Paste a link** on the phone to keep an article for tonight. With the PC away it waits, and the PC reads it when you are home.
 - **Save as night PDF** keeps a document as it looks tonight, for any app.
 
 Free, and nothing leaves your network.

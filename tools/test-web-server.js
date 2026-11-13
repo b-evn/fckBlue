@@ -120,6 +120,23 @@ app.whenReady().then(async () => {
     const doc = await request({ path: '/api/doc?key=doc:testdoc:2', headers: as });
     check(doc.status === 200 && doc.headers['content-type'] === 'application/pdf', 'a shelf document can be fetched by key');
 
+    // A link kept on the phone for tonight: read on the PC, on both shelves at once.
+    const { site } = require('./fixtures/make-article');
+    const fixture = http.createServer(site().handler);
+    await new Promise((r) => fixture.listen(0, '127.0.0.1', r));
+    const essay = `http://127.0.0.1:${fixture.address().port}/essay`;
+    check((await request({ method: 'POST', path: '/api/save', headers: as, body: JSON.stringify({ url: 'javascript:alert(1)' }) })).status === 400, 'only web links are kept');
+    const saved = await request({ method: 'POST', path: '/api/save', headers: as, body: JSON.stringify({ url: essay }) });
+    check(saved.status === 200 && saved.json.kind === 'article' && /^doc:epub:article:/.test(saved.json.key), `an article saved on the phone is read and kept on the PC (${saved.json && (saved.json.title || saved.json.error)})`);
+    const listed = await request({ path: '/api/shelf', headers: as });
+    check(listed.json.shelf.some((f) => f.key === saved.json.key && f.kind === 'article'), 'it is on the shelf the phone sees, as an article');
+    const carried = await request({ path: `/api/doc?key=${encodeURIComponent(saved.json.key)}`, headers: as });
+    check(carried.status === 200 && carried.headers['content-type'] === 'application/epub+zip', 'and the phone can take it along');
+    const at = reader.shelf().find((f) => f.key === saved.json.key).at;
+    const known = await request({ path: `/api/memo?key=${encodeURIComponent(saved.json.key)}`, headers: as });
+    check(known.status === 200 && Array.isArray(known.json.marks) && reader.shelf().find((f) => f.key === saved.json.key).at === at, 'with what is known of it, without counting as a read');
+    fixture.close();
+
     // The private door: fckBlue's own certificate, for its own name only. The
     // handshake is checked with openssl: Electron's own TLS (BoringSSL) cannot
     // check name constraints on addresses, which phones' browsers do.
