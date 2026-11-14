@@ -99,6 +99,8 @@ body {
 .defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 
 .sub { font-size: 11px; color: var(--faint); }
+/* Two lines when on, one when off: keep room for two so the graph stays put. */
+#schedule-sub { min-height: 2.8em; }
 
 /* titlebar ---------------------------------------------------------------- */
 
@@ -202,7 +204,10 @@ main {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px 20px 20px;
+  /* The scrollbar's room is kept on both sides whether or not it shows, so
+     content never narrows when a panel starts to overflow. */
+  scrollbar-gutter: stable both-edges;
+  padding: 16px 14px 14px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -353,7 +358,8 @@ body[data-drop] .pip-body { animation: none; transform: translateY(-8px) scale(1
 
 .peek {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  /* The ribbon keeps one width whatever the line beside it says. */
+  grid-template-columns: minmax(0, 1fr) 72px auto;
   align-items: center;
   gap: 14px;
   height: 52px;
@@ -456,7 +462,7 @@ body[data-drop] .pip-body { animation: none; transform: translateY(-8px) scale(1
 
 /* schedule: the day as a curve --------------------------------------------- */
 
-.schedule-panel { gap: 12px; }
+.schedule-panel { gap: 10px; }
 
 /* The selected point's mode. */
 .modebar {
@@ -497,7 +503,7 @@ body[data-drop] .pip-body { animation: none; transform: translateY(-8px) scale(1
 
 .graph {
   position: relative;
-  height: 156px;
+  height: 148px;
   border-radius: var(--radius);
   background: var(--sunken);
   box-shadow: inset 0 0 0 1px var(--line);
@@ -629,7 +635,7 @@ body[data-drop] .pip-body { animation: none; transform: translateY(-8px) scale(1
 .strip-view { fill: none; stroke: var(--text); stroke-width: 1.5; }
 
 /* The selected point, to the minute and the percent. */
-.point { display: flex; flex-direction: column; gap: 10px; }
+.point { display: flex; flex-direction: column; gap: 8px; }
 .point-row { display: flex; align-items: center; gap: 8px; }
 
 .stepper {
@@ -874,37 +880,44 @@ body[data-drop] .pip-body { animation: none; transform: translateY(-8px) scale(1
 .group { display: flex; flex-direction: column; gap: 8px; }
 .group-title { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: 0.01em; }
 
-.theme-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+/* Two looks, side by side in the group's title line. */
+.theme-picker {
+  display: grid; grid-template-columns: 1fr 1fr;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+}
 .theme-option {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 52px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px 0 5px;
+  border: 0;
+  border-radius: 5px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+  transition: color 140ms ease, background 140ms ease, box-shadow 140ms ease;
 }
-.theme-option:hover { color: var(--text); border-color: var(--line-strong); }
-.theme-option[aria-checked="true"] { color: var(--text); background: var(--raised); border-color: var(--line-strong); box-shadow: inset 0 1px 0 var(--sheen); }
+.theme-option:hover { color: var(--text); }
+.theme-option[aria-checked="true"] { color: var(--text); background: var(--raised-strong); box-shadow: inset 0 1px 0 var(--sheen), 0 1px 2px var(--shadow); }
 
 .theme-swatch {
   position: relative;
-  width: 30px; height: 24px;
-  border-radius: 6px;
+  width: 16px; height: 13px;
+  border-radius: 3px;
   overflow: hidden;
 }
 .theme-swatch.dark { background: #161412; box-shadow: inset 0 0 0 1px #3A3530; }
 .theme-swatch.light { background: #F4EEE6; box-shadow: inset 0 0 0 1px #CFC6BA; }
-.theme-swatch span { position: absolute; left: 5px; height: 3px; border-radius: 2px; }
-.theme-swatch span:first-child { top: 7px; width: 14px; background: #FF2D2D; }
-.theme-swatch.dark span:last-child { top: 13px; width: 20px; background: #3A3530; }
-.theme-swatch.light span:last-child { top: 13px; width: 20px; background: #CFC6BA; }
+.theme-swatch span { position: absolute; left: 3px; height: 2px; border-radius: 1px; }
+.theme-swatch span:first-child { top: 4px; width: 7px; background: #FF2D2D; }
+.theme-swatch.dark span:last-child { top: 7px; width: 10px; background: #3A3530; }
+.theme-swatch.light span:last-child { top: 7px; width: 10px; background: #CFC6BA; }
 
 .list {
   display: flex;

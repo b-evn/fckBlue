@@ -267,10 +267,10 @@ function renderPeek() {
     label = 'Schedule off';
     value = 'Modes stay where you put them';
   } else {
+    // The time sits in the label, so a long description never hides it.
     const { next, single, mode, v, b } = scheduleNow();
-    value = single
-      ? `${Curve.describe(mode, v, b)} all day`
-      : `${Curve.describe(next.mode, next.v, next.b)} at ${Curve.clock(next.t)}`;
+    label = single ? 'All day' : `Up next at ${Curve.clock(next.t)}`;
+    value = single ? Curve.describe(mode, v, b) : Curve.describe(next.mode, next.v, next.b);
   }
   el.peekLabel.textContent = label;
   el.peekValue.textContent = value;
