@@ -10,6 +10,7 @@ const { MODES, MODE_IDS, isMode, nextMode } = require('./screen/matrix');
 const store = require('./store');
 const levels = require('./levels');
 const daytime = require('../renderer/shared/daytime.mjs');
+const { whereIn, progressOf } = require('../renderer/shared/reading.mjs');
 const scheduler = require('./scheduler');
 const night = require('./night');
 const appearanceControl = require('./appearance');
@@ -622,8 +623,7 @@ let trayMenu = null;
 function recentItems() {
   const shorten = (text) => (text.length > 42 ? `${text.slice(0, 41)}…` : text);
   const items = reader.recents(3).map((r) => {
-    const how = r.finished ? 'finished' : r.part !== null ? `${Math.round(r.part * 100)}%` : '';
-    const where = [r.page && !r.finished ? `${r.unit} ${r.page}` : '', how].filter(Boolean).join(' · ');
+    const where = [whereIn(r), progressOf(r)].filter(Boolean).join(' · ');
     return { label: where ? `${shorten(r.title)}  ·  ${where}` : shorten(r.title), click: () => reader.openRemembered(r.key) };
   });
   if (!items.length) return [];

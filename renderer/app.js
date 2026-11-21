@@ -1,4 +1,5 @@
 import { Curve } from './curve.js';
+import { hostOf, whereIn, whenRead, progressOf } from './shared/reading.mjs';
 
 const api = window.fckBlue;
 
@@ -461,29 +462,6 @@ function renderBrightness() {
 const KIND_ICON = { pdf: '#i-page', epub: '#i-book', article: '#i-article', link: '#i-fetched' };
 const iconFor = (item) => KIND_ICON[item.from === 'link' ? 'link' : item.kind] || KIND_ICON.pdf;
 
-// When you last read it, the way you would say it.
-function whenRead(at) {
-  const then = new Date(at);
-  const now = new Date();
-  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((day(now) - day(then)) / 86400000);
-  const evening = then.getHours() >= 18 || then.getHours() < 4;
-  if (days <= 0) return evening ? 'tonight' : 'today';
-  if (days === 1) return evening ? 'last night' : 'yesterday';
-  if (days < 7) return then.toLocaleDateString('en-GB', { weekday: 'long' });
-  if (days < 14) return 'last week';
-  if (then.getFullYear() === now.getFullYear()) return `in ${then.toLocaleDateString('en-GB', { month: 'long' })}`;
-  return `in ${then.getFullYear()}`;
-}
-
-// Where in it: a book by its chapter's name, a PDF by its page.
-function whereIn(item) {
-  if (item.finished || !item.page) return '';
-  if (item.unit === 'ch.' && item.section) return item.section;
-  const of = item.pages ? ` of ${item.pages}` : '';
-  return item.unit === 'ch.' ? `ch. ${item.page}${of}` : `p. ${item.page}${of}`;
-}
-
 const byline = (item) => item.author || item.host;
 
 function shelfRow(item) {
@@ -510,7 +488,7 @@ function shelfRow(item) {
   text.append(title, sub);
   const pct = document.createElement('span');
   pct.className = 'pct';
-  pct.textContent = item.finished ? 'Finished' : item.part !== null ? `${Math.round(item.part * 100)}%` : '';
+  pct.textContent = progressOf(item);
   open.append(icon, text, pct);
   const forget = document.createElement('button');
   forget.type = 'button';
@@ -989,12 +967,8 @@ window.addEventListener('blur', hideTip);
 // A link, to a PDF, a book or an article, opens in the reader; reading a web
 // page for its article takes a moment, so the window says it is on it.
 function readLink(link) {
-  let host = '';
-  try {
-    host = new URL(link).hostname.replace(/^www\./, '');
-  } catch {
-    return;
-  }
+  const host = hostOf(link, null);
+  if (host === null) return;
   api.readLink(link);
   showToast(`Opening ${host}…`);
 }

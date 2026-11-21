@@ -8,6 +8,8 @@
 
 /* global Readability */
 
+import { hostOf } from '../shared/reading.mjs';
+
 const X = 'http://www.w3.org/1999/xhtml';
 
 // Kept as they are; anything else is unwrapped (its children kept) or, for the
@@ -213,7 +215,7 @@ function extract(html, pageUrl) {
     .replace(/^<body[^>]*>/, '')
     .replace(/<\/body>$/, '');
 
-  const host =new URL(pageUrl).hostname.replace(/^www\./, '');
+  const host = hostOf(pageUrl);
   const site = squash(found.siteName).slice(0, 80) || host;
   return {
     title: withoutSite(squash(found.title || doc.title || host), site, host).slice(0, 300),

@@ -9,6 +9,7 @@ import * as pdfjsLib from '/node_modules/pdfjs-dist/build/pdf.mjs';
 import { createDarkener, darkenFilter, tameFilter, LOOKS, DEFAULT_LOOK } from './dark.js';
 import { openBook } from './book.js';
 import { tidyTitle } from './titles.js';
+import { hostOf } from '../shared/reading.mjs';
 import { pdfText, bookText } from './doctext.js';
 import { createMenu } from './popover.js';
 import { createMarks } from './marks.js';
@@ -415,7 +416,7 @@ async function openEpub(incoming) {
   if (book.web) {
     // Where it is from and who wrote it; how long is left where pages would be.
     document.body.classList.add('article-mode');
-    const site = book.web.site || new URL(book.web.source).hostname.replace(/^www\./, '');
+    const site = book.web.site || hostOf(book.web.source);
     el.file.textContent = [site, book.author && book.author.toLowerCase() !== site.toLowerCase() ? book.author : ''].filter(Boolean).join(' · ');
     articleWords = book.sections.map((x) => x.textContent).join(' ').split(/\s+/).filter(Boolean).length;
   } else {

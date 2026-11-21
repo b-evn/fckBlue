@@ -22,6 +22,7 @@ const ROOT = path.join(__dirname, '..');
 const SERVED = [
   'renderer/reader/',
   'renderer/article/',
+  'renderer/shared/',
   'node_modules/@mozilla/readability/',
   'node_modules/pdfjs-dist/build/',
   'node_modules/pdfjs-dist/web/',
@@ -178,16 +179,7 @@ function recentsChanged() {
   recentsTimer = setTimeout(() => onRecents(), 300);
 }
 
-// Past this, a document counts as read.
-const FINISHED = 0.98;
-
-const hostOf = (link) => {
-  try {
-    return new URL(link).hostname.replace(/^www\./, '');
-  } catch {
-    return '';
-  }
-};
+const { hostOf, isFinished, kindOf } = require('../renderer/shared/reading.mjs');
 
 // What you have read that can still be opened, a file where it was or a link,
 // newest first.
@@ -211,7 +203,7 @@ function shelf(count = 40) {
       part: f.part ?? null,
       unit: f.unit || 'p.',
       at: f.at,
-      finished: (f.part ?? 0) >= FINISHED,
+      finished: isFinished(f.part),
     }));
 }
 
@@ -379,13 +371,6 @@ function sendAll(channel, payload) {
   for (const { win } of windows.values()) {
     if (!win.isDestroyed()) win.webContents.send(channel, payload);
   }
-}
-
-// A PDF, or an EPUB book: a zip whose first entry says so.
-function kindOf(bytes) {
-  if (bytes.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
-  if (bytes.subarray(0, 4).toString('latin1') === 'PK\x03\x04' && bytes.subarray(0, 128).toString('latin1').includes('application/epub+zip')) return 'epub';
-  return null;
 }
 
 async function readDoc(file) {

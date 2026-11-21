@@ -4,6 +4,7 @@
 import { call, hello, flush, enqueue, onFlushed, waiting, keepFlushing, installWorker, standalone } from './net.js';
 import { kv, docs, memo, pending, keep } from './local.js';
 import { nightAt } from '/renderer/shared/daytime.mjs';
+import { hostOf as siteOf, whereIn, whenRead, progressOf, isFinished } from '/renderer/shared/reading.mjs';
 import * as archive from './archive.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -81,7 +82,7 @@ async function localShelf(base) {
     return {
       ...item,
       ...(fresher ? { page: m.page, part, section: m.section, unit: m.unit || item.unit, at: m.placeAt } : {}),
-      finished: (part ?? 0) >= 0.98,
+      finished: isFinished(part),
       here: kept.has(item.key),
     };
   });
@@ -91,7 +92,7 @@ async function localShelf(base) {
     items.push({
       // An article is a book underneath; its key says which it is.
       key, title: m.title || m.name || 'Untitled', author: m.author || '', kind: key.startsWith('doc:epub:article:') ? 'article' : m.kind || 'pdf', page: m.page, pages: m.pages,
-      section: m.section, part: m.part ?? null, unit: m.unit || 'p.', at: m.placeAt, finished: (m.part ?? 0) >= 0.98, here: true,
+      section: m.section, part: m.part ?? null, unit: m.unit || 'p.', at: m.placeAt, finished: isFinished(m.part), here: true,
     });
   }
   return items.sort((a, b) => b.at - a.at);
@@ -106,13 +107,8 @@ function cover(item) {
   return span;
 }
 
-const hostOf = (link) => {
-  try {
-    return new URL(link).hostname.replace(/^www\./, '');
-  } catch {
-    return link;
-  }
-};
+// A saved link by its site, or as it was typed if it has none.
+const hostOf = (link) => siteOf(link, link);
 
 // A link saved here while the PC was away: on the shelf, waiting.
 function waitingRow(item) {
@@ -153,7 +149,7 @@ function row(item) {
   text.append(title, sub);
   const pct = document.createElement('span');
   pct.className = 'pct';
-  pct.textContent = item.finished ? 'Finished' : item.part !== null && item.part !== undefined ? `${Math.round(item.part * 100)}%` : '';
+  pct.textContent = progressOf(item);
   a.append(cover(item), text, pct);
   li.toggleAttribute('data-finished', !!item.finished);
   li.append(a);

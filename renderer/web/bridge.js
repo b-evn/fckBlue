@@ -11,6 +11,7 @@
 import { call, enqueue, hello, keepFlushing, installWorker } from './net.js';
 import { docs, memo, pending, keep } from './local.js';
 import { nightAt } from '/renderer/shared/daytime.mjs';
+import { kindOf } from '/renderer/shared/reading.mjs';
 import { unzipSync } from '/node_modules/fflate/esm/browser.js';
 
 const params = new URLSearchParams(location.search);
@@ -26,13 +27,6 @@ keep();
 keepFlushing();
 
 const notice = (text) => { if (handlers.notice) handlers.notice(text); };
-
-function kindOf(bytes) {
-  const head = String.fromCharCode(...bytes.subarray(0, 5));
-  if (head === '%PDF-') return 'pdf';
-  if (head.startsWith('PK\x03\x04') && new TextDecoder('latin1').decode(bytes.subarray(0, 128)).includes('application/epub+zip')) return 'epub';
-  return null;
-}
 
 async function fetchBlob(path) {
   const res = await call(path, { raw: true, wait: 120000 });
