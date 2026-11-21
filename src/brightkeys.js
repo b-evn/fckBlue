@@ -3,6 +3,8 @@
 // Desktop monitors have no brightness keys, and their own menus are a hunt. A
 // press moves the screen you are looking at by one 5% step and every other
 // monitor by the same amount, so the difference between them stays as set.
+// With the displays linked there is no difference to keep: they all take the
+// level the one you are looking at lands on.
 //
 // With the schedule on, a press is a nudge on top of it, like a mode picked by
 // hand: it rides along as the curve glides and lets go when the next point
@@ -116,8 +118,11 @@ function create({
       if (scheduleOn()) {
         nudge = Math.abs(to.level - base) < EPS ? 0 : to.level - base;
       } else {
+        // Linked displays all land on the shown one's level; otherwise each
+        // moves by the same amount and keeps its distance from the others.
+        const linked = getConfig().linkDisplays === true;
         const patch = {};
-        for (const d of getDisplays()) patch[d.key] = clamp(ownOf(d.key) + delta, min, 1);
+        for (const d of getDisplays()) patch[d.key] = linked ? to.level : clamp(ownOf(d.key) + delta, min, 1);
         patch[display.key] = to.level;
         save(patch);
       }

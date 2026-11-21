@@ -130,7 +130,11 @@ async function runBacklight(opts) {
     backlightAgain = false;
     backlightNext = null;
     settled = await filter.syncBacklight(frameConfig, (key, value) => {
-      store.save({ brightness: { ...store.get().brightness, [key]: value } });
+      // A monitor joining linked displays takes their level, not its own, and
+      // one more pass writes it.
+      const shared = linkedLevel(key);
+      if (shared !== null) backlightAgain = true;
+      store.save({ brightness: { ...store.get().brightness, [key]: shared === null ? value : shared } });
     }, pass);
     pass = backlightNext || pass;
   } while (backlightAgain);
@@ -142,8 +146,27 @@ async function runBacklight(opts) {
   return settled;
 }
 
+// With the displays linked, the level the others already share, or null.
+function linkedLevel(except = null) {
+  if (!store.get().linkDisplays) return null;
+  const { brightness } = store.get();
+  const others = filter.state.displays.filter((d) => d.key !== except && typeof brightness[d.key] === 'number');
+  const lead = others.find((d) => d.primary) || others[0];
+  return lead ? brightness[lead.key] : null;
+}
+
+// Linked displays move as one: a level for any of them is a level for all.
+function linkPatch(patch) {
+  if (!store.get().linkDisplays) return patch;
+  const values = Object.values(patch);
+  if (!values.length) return patch;
+  const out = {};
+  for (const display of filter.state.displays) out[display.key] = values[values.length - 1];
+  return { ...out, ...patch };
+}
+
 function setBrightness(patch) {
-  store.save({ brightness: { ...store.get().brightness, ...patch } });
+  store.save({ brightness: { ...store.get().brightness, ...linkPatch(patch) } });
   applyCurrent();
   syncBacklight();
   pushState();
@@ -748,6 +771,18 @@ function registerIpc() {
 
   ipcMain.handle('brightness:set', (_e, { key, value }) => {
     setBrightness({ [key]: value });
+    return pushState();
+  });
+
+  // Linking brings every display to the primary's level at once.
+  ipcMain.handle('brightness:link', (_e, on) => {
+    store.save({ linkDisplays: on === true });
+    const level = on === true ? linkedLevel() : null;
+    if (level !== null) {
+      const patch = {};
+      for (const display of filter.state.displays) patch[display.key] = level;
+      setBrightness(patch);
+    }
     return pushState();
   });
 

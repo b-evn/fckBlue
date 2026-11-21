@@ -13,6 +13,8 @@ const DEFAULTS = {
   intensity: 1,
   theme: 'dark',
   brightness: {},
+  // Every display held at one level: whatever moves one moves them all to it.
+  linkDisplays: false,
   schedule: {
     enabled: false,
     // The evening glides down in brightness as well as up in strength, so by
@@ -158,6 +160,7 @@ function sanitize(raw) {
     intensity: clamp01(src.intensity, DEFAULTS.intensity),
     theme: src.theme === 'light' ? 'light' : 'dark',
     brightness: sanitizeBrightness(src.brightness),
+    linkDisplays: src.linkDisplays === true,
     schedule: sanitizeSchedule(src.schedule),
     appearance: sanitizeAppearance(src.appearance),
     whiteCap: src.whiteCap === true,

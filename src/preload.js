@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('fckBlue', {
   setWhiteCap: (on) => ipcRenderer.invoke('whitecap:set', on),
   setSchedule: (patch) => ipcRenderer.invoke('schedule:set', patch),
   setBrightness: (key, value) => ipcRenderer.invoke('brightness:set', { key, value }),
+  linkDisplays: (on) => ipcRenderer.invoke('brightness:link', on),
   setStartup: (patch) => ipcRenderer.invoke('startup:set', patch),
   setTheme: (theme) => ipcRenderer.invoke('theme:set', theme),
   onState: (handler) => ipcRenderer.on('state:changed', (_e, state) => handler(state)),

@@ -121,13 +121,17 @@ let draggingBrightness = null;
 let displaysSignature = null;
 let activePanel = 'colour';
 let lastTab = 'colour';
+// Whether the displays move as one lives in the app's config, so the keys and
+// the CLI honour it too; this copy only answers the slider between pushes.
 let linked = false;
+// Kept here by older versions; handed to the app once, then dropped.
+let linkedHere = false;
 
 // Per-viewer conveniences only; a blocked store just means the defaults.
 try {
   const saved = localStorage.getItem('panel');
   if (PANELS.includes(saved)) activePanel = lastTab = saved;
-  linked = localStorage.getItem('linkDisplays') === '1';
+  linkedHere = localStorage.getItem('linkDisplays') === '1';
 } catch { /* defaults stand */ }
 
 // --- helpers ----------------------------------------------------------------
@@ -310,14 +314,12 @@ function displayPercent(display) {
   return Math.max(displayFloor(display), percent(typeof stored === 'number' ? stored : 1));
 }
 
+// One change for the app to spread: linked, it moves every display to it at once.
 function setBrightness(key, pct) {
-  const keys = linked ? state.displays.map((d) => d.key) : [key];
-  for (const k of keys) {
-    api.setBrightness(k, pct / 100);
-    if (k !== key) {
-      const row = el.displays.querySelector(`[data-key="${CSS.escape(k)}"]`);
-      if (row) paintDisplayRow(row, pct);
-    }
+  api.setBrightness(key, pct / 100);
+  if (!linked) return;
+  for (const row of el.displays.children) {
+    if (row.dataset.key !== key) paintDisplayRow(row, Math.max(Number(row.querySelector('.range').min), pct));
   }
 }
 
@@ -444,12 +446,14 @@ function renderBrightness() {
       : displays.length === 1 ? 'One display' : '';
   }
   if (displays.length) el.brightnessFloor.textContent = `${Math.min(...displays.map(displayFloor))}%`;
+  linked = state.config.linkDisplays === true;
   el.linkDisplays.hidden = displays.length < 2;
   el.linkDisplays.setAttribute('aria-pressed', String(linked));
   el.resetBrightness.hidden = !displays.some((d) => displayPercent(d) < 100);
 
   for (const row of el.displays.children) {
-    if (row.dataset.key === draggingBrightness) continue;
+    // Mid-drag, a push can trail the slider; linked, it trails every row.
+    if (draggingBrightness && (linked || row.dataset.key === draggingBrightness)) continue;
     const display = displays.find((d) => d.key === row.dataset.key);
     if (display) paintDisplayRow(row, displayPercent(display));
   }
@@ -876,8 +880,8 @@ el.scheduleEnabled.addEventListener('change', () => {
 
 el.linkDisplays.addEventListener('click', () => {
   linked = !linked;
-  try { localStorage.setItem('linkDisplays', linked ? '1' : '0'); } catch { /* fine */ }
   el.linkDisplays.setAttribute('aria-pressed', String(linked));
+  api.linkDisplays(linked);
 });
 
 el.resetBrightness.addEventListener('click', () => {
@@ -1044,4 +1048,9 @@ api.onPanel(selectPanel);
 
 selectPanel(activePanel);
 api.onState(render);
-api.getState().then(render);
+api.getState().then((first) => {
+  render(first);
+  if (!linkedHere) return;
+  try { localStorage.removeItem('linkDisplays'); } catch { /* fine */ }
+  if (!first.config.linkDisplays) api.linkDisplays(true);
+});

@@ -31,8 +31,8 @@ check(near(levelOf({ own: 1, dim: 0.72, nudge: 0, floor: 0.2, min: 0.2, stepped:
 check(near(levelOf({ own: 1, dim: 0.72, nudge: 0, floor: 0.2, min: 0.2 }).level, 0.72), 'a gamma-dimmed monitor follows the dim exactly');
 
 // A fake app around the keys.
-function rig({ scheduleOn = true, dim = 0.4, brightness = {} } = {}) {
-  const config = { schedule: { enabled: scheduleOn }, brightness: { ...brightness } };
+function rig({ scheduleOn = true, dim = 0.4, brightness = {}, linkDisplays = false } = {}) {
+  const config = { schedule: { enabled: scheduleOn }, brightness: { ...brightness }, linkDisplays };
   const displays = [
     { key: 'L', x: 0, width: 1920, height: 1080, primary: true, backlight: true },
     { key: 'R', x: 1920, width: 1920, height: 1080, primary: false, backlight: true },
@@ -104,6 +104,14 @@ function rig({ scheduleOn = true, dim = 0.4, brightness = {} } = {}) {
     keys.step(-1);
     check(near(config.brightness.L, 0.55) && near(config.brightness.R, 0.75), `both screens down a step, got ${JSON.stringify(config.brightness)}`);
     check(keys.nudge() === 0, 'no nudge without a schedule');
+  }
+
+  // Linked, every monitor lands on the level of the one looked at.
+  {
+    const { keys, config, moveTo } = rig({ scheduleOn: false, brightness: { L: 0.6, R: 0.8 }, linkDisplays: true });
+    moveTo(2500);
+    keys.step(-1);
+    check(near(config.brightness.L, 0.75) && near(config.brightness.R, 0.75), `linked screens share one level, got ${JSON.stringify(config.brightness)}`);
   }
 
   // The screen under the pointer is the one measured.
