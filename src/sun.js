@@ -36,11 +36,7 @@ function sunsetMinute(day, { lat, lon }) {
   return ((minutes % 1440) + 1440) % 1440;
 }
 
-const pad = (n) => String(n).padStart(2, '0');
-const clock = (minute) => {
-  const m = ((Math.round(minute) % 1440) + 1440) % 1440;
-  return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
-};
+const { clock } = require('../renderer/shared/daytime.mjs');
 
 // Night's start for a sunset-anchored night: sunset plus the offset, on a five
 // minute step so the curve does not shift a little every single day.

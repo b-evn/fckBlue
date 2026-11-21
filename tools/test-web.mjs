@@ -10,7 +10,7 @@ import path from 'path';
 import { darkenRGB, tameRGB, tameSize, TAME_FACTORS, LOOKS } from '../renderer/reader/dark.js';
 import { darkenPixels, tamePixels } from '../renderer/reader/pixels.js';
 import { writePdf } from '../renderer/reader/pdfwrite.js';
-import { nightAt } from '../renderer/web/nightclock.js';
+import { nightAt } from '../renderer/shared/daytime.mjs';
 
 const require = createRequire(import.meta.url);
 const mdns = require('../src/web/mdns.js');

@@ -9,6 +9,7 @@ const filter = require('./screen/filter');
 const { MODES, MODE_IDS, isMode, nextMode } = require('./screen/matrix');
 const store = require('./store');
 const levels = require('./levels');
+const daytime = require('../renderer/shared/daytime.mjs');
 const scheduler = require('./scheduler');
 const night = require('./night');
 const appearanceControl = require('./appearance');
@@ -382,12 +383,10 @@ const nightLook = (() => {
   });
 })();
 
-const isNight = () => night.contains(store.get().schedule.night, night.minuteOfDay(new Date()));
-// How far into Night it is, in thirds, which the reader's Pip shows in its eyes.
-function nightState() {
-  if (!isNight()) return { on: false, phase: 'day' };
-  return { on: true, phase: night.phaseOf(store.get().schedule.night, new Date()) };
-}
+// Whether it is Night, and how far into it in thirds, which the reader's Pip
+// shows in its eyes. The phone works it out with the same sums.
+const nightState = () => daytime.nightAt(store.get().schedule.night);
+const isNight = () => nightState().on;
 let wasNight = null;
 
 // The white cap's share of the frame: 1 through Night while it is switched on,

@@ -3,25 +3,12 @@
 // system's dark appearance and the reader's dark pages.
 // Nothing automatic happens outside it.
 
-const DAY = 24 * 60;
-
-function minutesOf(time) {
-  const [h, m] = time.split(':').map(Number);
-  return h * 60 + m;
-}
-
-function minuteOfDay(now) {
-  return now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
-}
+// The sums themselves are shared with the schedule editor and the phone
+// (renderer/shared/daytime.mjs).
+const { DAY, minutesOf, minuteOfDay, nightOf, inNight, nightPhase } = require('../renderer/shared/daytime.mjs');
 
 // A span with the same start and end is empty: no night at all.
-function contains(night, minute) {
-  const start = minutesOf(night.start);
-  const end = minutesOf(night.end);
-  if (start === end) return false;
-  const t = ((minute % DAY) + DAY) % DAY;
-  return start < end ? t >= start && t < end : t >= start || t < end;
-}
+const contains = (night, minute) => inNight(nightOf(night), minute);
 
 // Which night `now` belongs to, named by the date it began on, so 01:00 on the
 // 7th is still the night of the 6th. null by day.
@@ -43,13 +30,7 @@ function minutesUntil(night, now) {
 }
 
 // Thirds of the night: 'early', 'late', then 'small' for the small hours.
-function phaseOf(night, now) {
-  const start = minutesOf(night.start);
-  const length = (minutesOf(night.end) - start + DAY) % DAY || DAY;
-  const into = (minuteOfDay(now) - start + DAY) % DAY;
-  const part = into / length;
-  return part < 1 / 3 ? 'early' : part < 2 / 3 ? 'late' : 'small';
-}
+const phaseOf = (night, now) => nightPhase(nightOf(night), minuteOfDay(now));
 
 // A night for a schedule that never had one: from where Red only begins to the
 // next Normal point, which is what the curve already says night is. A curve

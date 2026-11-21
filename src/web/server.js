@@ -30,6 +30,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const SERVED = [
   'renderer/reader/',
   'renderer/web/',
+  'renderer/shared/',
   'node_modules/pdfjs-dist/build/pdf.mjs',
   'node_modules/pdfjs-dist/build/pdf.worker.mjs',
   'node_modules/pdfjs-dist/web/pdf_viewer.mjs',

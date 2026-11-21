@@ -5,11 +5,15 @@
 // as the screen dims.
 //
 // The editor keeps its own copy of the points so drags track the pointer one to
-// one, and hands every change to onChange. Sampling matches src/scheduler.js,
-// so the screen follows the line that is drawn.
+// one, and hands every change to onChange. Sampling and Night are the sums
+// src/scheduler.js and src/night.js use (shared/daytime.mjs), so the screen
+// follows the line that is drawn.
+
+import {
+  DAY, wrap, clock, minutesOf, smooth, pointOf, sample, nightOf, inNight,
+} from './shared/daytime.mjs';
 
 export const Curve = (() => {
-  const DAY = 24 * 60;
   const SVGNS = 'http://www.w3.org/2000/svg';
   const PAD_TOP = 32;
   const PAD_BOTTOM = 10;
@@ -28,10 +32,6 @@ export const Curve = (() => {
 
   const pad = (n) => String(n).padStart(2, '0');
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  const wrap = (t) => ((t % DAY) + DAY) % DAY;
-  const clock = (t) => { const m = wrap(Math.round(t)); return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
-  const minutesOf = (time) => { const [h, m] = time.split(':').map(Number); return h * 60 + m; };
-  const smooth = (f) => f * f * (3 - 2 * f);
   const pct = (v) => `${Math.round(v * 100)}%`;
   const label = (mode) => labels[mode] || mode;
   // Brightness only gets a word when it is doing something.
@@ -55,32 +55,10 @@ export const Curve = (() => {
   }
 
   // Points as the editor holds them: minutes, a 0-1 strength and a brightness.
-  const fromConfig = (p) => ({
-    id: p.id, t: minutesOf(p.time), v: p.intensity, b: typeof p.brightness === 'number' ? p.brightness : 1, mode: p.mode, glide: p.glide,
-  });
+  const fromConfig = pointOf;
   const toConfig = (p) => ({
     id: p.id, time: clock(p.t), mode: p.mode, intensity: Math.round(p.v * 100) / 100, brightness: Math.round(p.b * 100) / 100, glide: p.glide,
   });
-
-  // What the curve says at minute t. Gliding into or out of Normal keeps the
-  // other mode throughout; between two filters the mode hands over halfway.
-  function sample(points, t) {
-    t = wrap(t);
-    const ns = [...points].sort((a, b) => a.t - b.t);
-    let i = ns.length - 1;
-    for (let k = 0; k < ns.length; k++) if (ns[k].t <= t) i = k;
-    const a = ns[i];
-    const b = ns[(i + 1) % ns.length];
-    if (!a.glide || ns.length < 2) return { v: a.v, b: a.b, mode: a.mode, point: a, next: b };
-    let span = b.t - a.t; if (span <= 0) span += DAY;
-    let into = t - a.t; if (into < 0) into += DAY;
-    const f = smooth(Math.min(1, into / span));
-    let mode;
-    if (a.mode === 'normal') mode = b.mode;
-    else if (b.mode === 'normal') mode = a.mode;
-    else mode = f < 0.5 ? a.mode : b.mode;
-    return { v: a.v + (b.v - a.v) * f, b: a.b + (b.b - a.b) * f, mode, point: a, next: b, gliding: true };
-  }
 
   // The whole day as a strip of five-minute slots, each in its mode's colour
   // and as solid as it is strong.
@@ -106,14 +84,9 @@ export const Curve = (() => {
     }
   }
 
-  // Night as the editor holds it: two minutes of the day. Same rules as src/night.js.
-  const nightFromConfig = (n) => ({ start: minutesOf(n.start), end: minutesOf(n.end) });
+  // Night as the editor holds it: two minutes of the day.
+  const nightFromConfig = nightOf;
   const nightToConfig = (n) => ({ start: clock(n.start), end: clock(n.end) });
-  function inNight(n, t) {
-    t = wrap(t);
-    if (n.start === n.end) return false;
-    return n.start < n.end ? t >= n.start && t < n.end : t >= n.start || t < n.end;
-  }
 
   function createEditor({ modes, onChange, onNight, onRemove }) {
     const $ = (id) => document.getElementById(id);

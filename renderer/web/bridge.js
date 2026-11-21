@@ -10,7 +10,7 @@
 
 import { call, enqueue, hello, keepFlushing, installWorker } from './net.js';
 import { docs, memo, pending, keep } from './local.js';
-import { nightAt } from './nightclock.js';
+import { nightAt } from '/renderer/shared/daytime.mjs';
 import { unzipSync } from '/node_modules/fflate/esm/browser.js';
 
 const params = new URLSearchParams(location.search);

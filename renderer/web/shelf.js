@@ -3,7 +3,7 @@
 
 import { call, hello, flush, enqueue, onFlushed, waiting, keepFlushing, installWorker, standalone } from './net.js';
 import { kv, docs, memo, pending, keep } from './local.js';
-import { nightAt } from './nightclock.js';
+import { nightAt } from '/renderer/shared/daytime.mjs';
 import * as archive from './archive.mjs';
 
 const $ = (id) => document.getElementById(id);

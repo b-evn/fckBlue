@@ -11,51 +11,18 @@
 // colour by hand is not asking for a brighter screen, so the dim keeps
 // following the schedule for as long as it is on.
 
+const daytime = require('../renderer/shared/daytime.mjs');
+
 const TICK_MS = 15000;
-const DAY = 24 * 60;
+const { minutesOf, minuteOfDay, smooth } = daytime;
 
-function minutesOf(time) {
-  const [h, m] = time.split(':').map(Number);
-  return h * 60 + m;
-}
-
-// Same easing the editor draws, so the screen follows the line you shaped.
-function smooth(f) {
-  return f * f * (3 - 2 * f);
-}
-
-// What the curve says at `minute` (fractional minutes are fine): the owning
-// point, the next one, and the mode, strength and brightness to show. Gliding
-// into or out of Normal keeps the other mode throughout, since its strength
-// fading to 0 already is Normal; between two filters the mode hands over halfway.
+// What the curve says at `minute`, from the points as saved: the same sums the
+// editor draws with (renderer/shared/daytime.mjs), so the screen follows the
+// line you shaped.
 function sample(points, minute) {
-  if (!points.length) return null;
-  const sorted = [...points].sort((a, b) => minutesOf(a.time) - minutesOf(b.time));
-  const t = ((minute % DAY) + DAY) % DAY;
-  let index = sorted.length - 1;
-  for (let i = 0; i < sorted.length; i++) if (minutesOf(sorted[i].time) <= t) index = i;
-  const point = sorted[index];
-  const next = sorted[(index + 1) % sorted.length];
-  const brightnessOf = (p) => (typeof p.brightness === 'number' ? p.brightness : 1);
-  if (!point.glide || sorted.length < 2) {
-    return { point, next, mode: point.mode, intensity: point.intensity, brightness: brightnessOf(point), gliding: false };
-  }
-  let span = minutesOf(next.time) - minutesOf(point.time);
-  if (span <= 0) span += DAY;
-  let into = t - minutesOf(point.time);
-  if (into < 0) into += DAY;
-  const f = smooth(Math.min(1, into / span));
-  const intensity = point.intensity + (next.intensity - point.intensity) * f;
-  const brightness = brightnessOf(point) + (brightnessOf(next) - brightnessOf(point)) * f;
-  let mode;
-  if (point.mode === 'normal') mode = next.mode;
-  else if (next.mode === 'normal') mode = point.mode;
-  else mode = f < 0.5 ? point.mode : next.mode;
-  return { point, next, mode, intensity, brightness, gliding: true };
-}
-
-function minuteOfDay(now = new Date()) {
-  return now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+  const at = daytime.sample(points.map(daytime.pointOf), minute);
+  if (!at) return null;
+  return { point: at.point, next: at.next, mode: at.mode, intensity: at.v, brightness: at.b, gliding: at.gliding };
 }
 
 function resolve(points, now = new Date()) {
