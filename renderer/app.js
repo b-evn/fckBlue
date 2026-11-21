@@ -252,11 +252,6 @@ function renderColour() {
   renderPeek();
 }
 
-function nextModeId() {
-  const ids = state.modes.map((m) => m.id);
-  return ids[(ids.indexOf(state.config.mode) + 1) % ids.length];
-}
-
 // --- schedule ---------------------------------------------------------------
 
 let curve = null;
@@ -854,7 +849,7 @@ el.pip.addEventListener('click', () => {
   el.pip.classList.remove('boop');
   void el.pip.offsetWidth; // restart the animation on a quick second tap
   el.pip.classList.add('boop');
-  api.setMode(nextModeId());
+  api.nextMode();
 });
 el.pip.addEventListener('animationend', () => el.pip.classList.remove('boop'));
 
@@ -885,7 +880,7 @@ el.linkDisplays.addEventListener('click', () => {
 });
 
 el.resetBrightness.addEventListener('click', () => {
-  for (const display of state.displays) api.setBrightness(display.key, 1);
+  api.resetBrightness();
 });
 
 for (const option of document.querySelectorAll('.theme-option')) {

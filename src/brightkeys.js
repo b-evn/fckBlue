@@ -118,13 +118,13 @@ function create({
       if (scheduleOn()) {
         nudge = Math.abs(to.level - base) < EPS ? 0 : to.level - base;
       } else {
-        // Linked displays all land on the shown one's level; otherwise each
-        // moves by the same amount and keeps its distance from the others.
-        const linked = getConfig().linkDisplays === true;
+        // Each moves by the same amount and keeps its distance from the others;
+        // linked displays have none to keep, and save takes them all to the
+        // shown one's level.
         const patch = {};
-        for (const d of getDisplays()) patch[d.key] = linked ? to.level : clamp(ownOf(d.key) + delta, min, 1);
+        for (const d of getDisplays()) patch[d.key] = clamp(ownOf(d.key) + delta, min, 1);
         patch[display.key] = to.level;
-        save(patch);
+        save(patch, display.key);
       }
       // The monitor write first: it runs off the main thread while gamma and Pip move.
       push(display);

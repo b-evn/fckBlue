@@ -2,6 +2,7 @@
 // write on every press and one readback per burst. Run with: node tools/test-brightkeys.js
 const { create, stepLevel, levelOf } = require('../src/brightkeys');
 const { create: createSchedule } = require('../src/scheduler');
+const levels = require('../src/levels');
 
 let failed = false;
 function check(ok, message) {
@@ -30,6 +31,20 @@ check(near(levelOf({ own: 1, dim: 0.9, nudge: 0.3, floor: 0.2, min: 0.2 }).level
 check(near(levelOf({ own: 1, dim: 0.72, nudge: 0, floor: 0.2, min: 0.2, stepped: true }).level, 0.7), 'a DDC monitor counts from the step it shows');
 check(near(levelOf({ own: 1, dim: 0.72, nudge: 0, floor: 0.2, min: 0.2 }).level, 0.72), 'a gamma-dimmed monitor follows the dim exactly');
 
+// Linked displays share one level, the lead's; unlinked, a patch stands.
+{
+  const keys = ['L', 'R', 'M'];
+  check(JSON.stringify(levels.link({ L: 0.5 }, { linked: false, keys, lead: 'L' })) === '{"L":0.5}', 'unlinked, only the display moved changes');
+  const all = levels.link({ L: 0.7, R: 0.4 }, { linked: true, keys, lead: 'R' });
+  check(all.L === 0.4 && all.R === 0.4 && all.M === 0.4, `linked, every display takes the lead's level, got ${JSON.stringify(all)}`);
+  const first = levels.link({ R: 0.6 }, { linked: true, keys });
+  check(first.L === 0.6 && first.M === 0.6, 'without a lead, the patch leads');
+  const displays = [{ key: 'L', primary: false }, { key: 'R', primary: true }, { key: 'M', primary: false }];
+  check(levels.leadOf({ L: 0.5, R: 0.8 }, displays) === 'R', 'the primary leads');
+  check(levels.leadOf({ L: 0.5, R: 0.8 }, displays, 'R') === 'L', 'a new display does not lead itself');
+  check(levels.leadOf({}, displays) === null, 'nothing saved, nothing leads');
+}
+
 // A fake app around the keys.
 function rig({ scheduleOn = true, dim = 0.4, brightness = {}, linkDisplays = false } = {}) {
   const config = { schedule: { enabled: scheduleOn }, brightness: { ...brightness }, linkDisplays };
@@ -51,7 +66,11 @@ function rig({ scheduleOn = true, dim = 0.4, brightness = {}, linkDisplays = fal
     dim: () => dim,
     min: 0.2,
     floorOf: (d) => (d.backlight === false ? 0.5 : 0.2),
-    save: (patch) => { config.brightness = { ...config.brightness, ...patch }; },
+    // The app's own save: linked displays take the lead's level.
+    save: (patch, lead) => {
+      const next = levels.link(patch, { linked: config.linkDisplays, keys: displays.map((d) => d.key), lead });
+      config.brightness = { ...config.brightness, ...next };
+    },
     apply: () => { calls.apply++; calls.order.push('apply'); },
     push: (d) => { calls.pushed.push(d.key); calls.order.push('push'); },
     sync: async () => { calls.sync++; return true; },

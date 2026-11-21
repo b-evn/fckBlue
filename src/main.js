@@ -8,6 +8,7 @@ const {
 const filter = require('./screen/filter');
 const { MODES, MODE_IDS, isMode, nextMode } = require('./screen/matrix');
 const store = require('./store');
+const levels = require('./levels');
 const scheduler = require('./scheduler');
 const night = require('./night');
 const appearanceControl = require('./appearance');
@@ -132,9 +133,10 @@ async function runBacklight(opts) {
     settled = await filter.syncBacklight(frameConfig, (key, value) => {
       // A monitor joining linked displays takes their level, not its own, and
       // one more pass writes it.
-      const shared = linkedLevel(key);
-      if (shared !== null) backlightAgain = true;
-      store.save({ brightness: { ...store.get().brightness, [key]: shared === null ? value : shared } });
+      const { brightness, linkDisplays } = store.get();
+      const lead = linkDisplays ? levels.leadOf(brightness, filter.state.displays, key) : null;
+      if (lead) backlightAgain = true;
+      saveBrightness({ [key]: lead ? brightness[lead] : value }, key);
     }, pass);
     pass = backlightNext || pass;
   } while (backlightAgain);
@@ -146,30 +148,34 @@ async function runBacklight(opts) {
   return settled;
 }
 
-// With the displays linked, the level the others already share, or null.
-function linkedLevel(except = null) {
-  if (!store.get().linkDisplays) return null;
-  const { brightness } = store.get();
-  const others = filter.state.displays.filter((d) => d.key !== except && typeof brightness[d.key] === 'number');
-  const lead = others.find((d) => d.primary) || others[0];
-  return lead ? brightness[lead.key] : null;
+// Every saved brightness goes through here, so linked displays hold one level
+// whoever moves them. lead is the display whose level the others take.
+function saveBrightness(patch, lead) {
+  const keys = filter.state.displays.map((d) => d.key);
+  const next = levels.link(patch, { linked: store.get().linkDisplays, keys, lead });
+  store.save({ brightness: { ...store.get().brightness, ...next } });
 }
 
-// Linked displays move as one: a level for any of them is a level for all.
-function linkPatch(patch) {
-  if (!store.get().linkDisplays) return patch;
-  const values = Object.values(patch);
-  if (!values.length) return patch;
-  const out = {};
-  for (const display of filter.state.displays) out[display.key] = values[values.length - 1];
-  return { ...out, ...patch };
-}
-
-function setBrightness(patch) {
-  store.save({ brightness: { ...store.get().brightness, ...linkPatch(patch) } });
+function setBrightness(patch, lead) {
+  saveBrightness(patch, lead);
   applyCurrent();
   syncBacklight();
   pushState();
+}
+
+// Linking brings every display to the lead's level at once.
+function linkDisplays(on) {
+  store.save({ linkDisplays: on === true });
+  const { brightness } = store.get();
+  const lead = on === true ? levels.leadOf(brightness, filter.state.displays) : null;
+  if (lead) setBrightness({ [lead]: brightness[lead] }, lead);
+  else pushState();
+}
+
+function resetBrightness() {
+  const patch = {};
+  for (const display of filter.state.displays) patch[display.key] = 1;
+  setBrightness(patch);
 }
 
 // --- command line -----------------------------------------------------------
@@ -304,11 +310,7 @@ function applyCliArgs(argv) {
   }
 
   if (schedule !== null) {
-    const on = schedule === 'on' || schedule === 'true' || schedule === '1';
-    store.save({ schedule: { ...store.get().schedule, enabled: on } });
-    timer.refresh({ fire: on });
-    syncTray();
-    pushState();
+    setSchedule({ enabled: schedule === 'on' || schedule === 'true' || schedule === '1' });
   }
 
   // The terminal clients send the target URI-encoded, since the pipe splits on
@@ -358,6 +360,11 @@ function setMode(mode, intensity, { animate = false, bySchedule = false } = {}) 
   applyCurrent({ animate });
   if (store.get().mode !== before) syncTray();
   pushState();
+}
+
+// Pip's click and the hotkey: on to the next mode, faded in.
+function cycleMode() {
+  setMode(nextMode(store.get().mode), undefined, { animate: true });
 }
 
 // --- night ------------------------------------------------------------------
@@ -449,6 +456,19 @@ function nightTick() {
 
 // --- schedule -------------------------------------------------------------
 
+// Every schedule change, from the window, the tray or the CLI. Edits follow
+// through while the schedule drives; switching it on takes the screen now, and
+// switching on a schedule already on leaves a mode picked by hand alone.
+function setSchedule(patch) {
+  const wasEnabled = store.get().schedule.enabled;
+  const next = patch.night ? { ...patch, night: anchorNight(patch.night) } : patch;
+  store.save({ schedule: { ...store.get().schedule, ...next } });
+  timer.refresh({ fire: next.enabled === true && !wasEnabled });
+  if (next.night) nightTick();
+  syncTray();
+  pushState();
+}
+
 timer = scheduler.create({
   getConfig: store.get,
   // Normal has no strength of its own, so it leaves the stored intensity for
@@ -480,7 +500,7 @@ const keys = brightKeys.create({
   dim: () => timer.dim(),
   min: store.MIN_BRIGHTNESS,
   floorOf: (display) => (display.backlight === false ? filter.GAMMA_FLOOR : store.MIN_BRIGHTNESS),
-  save: (patch) => store.save({ brightness: { ...store.get().brightness, ...patch } }),
+  save: saveBrightness,
   apply: () => {
     applyCurrent();
     pushState();
@@ -627,11 +647,7 @@ function buildTrayMenu() {
       label: 'Schedule',
       type: 'checkbox',
       checked: schedule.enabled,
-      click: (item) => {
-        store.save({ schedule: { ...store.get().schedule, enabled: item.checked } });
-        timer.refresh({ fire: item.checked });
-        pushState();
-      },
+      click: (item) => setSchedule({ enabled: item.checked }),
     },
     ...recentItems(),
     { label: 'Read a PDF or book…', click: () => reader.chooseAndOpen() },
@@ -738,14 +754,13 @@ function registerIpc() {
     return pushState();
   });
 
+  ipcMain.handle('mode:next', () => {
+    cycleMode();
+    return pushState();
+  });
+
   ipcMain.handle('schedule:set', (_e, patch) => {
-    const wasEnabled = store.get().schedule.enabled;
-    if (patch.night) patch = { ...patch, night: anchorNight(patch.night) };
-    store.save({ schedule: { ...store.get().schedule, ...patch } });
-    // Edits follow through while the schedule drives; flipping it on takes the screen now.
-    timer.refresh({ fire: patch.enabled === true && !wasEnabled });
-    if (patch.night) nightTick();
-    syncTray();
+    setSchedule(patch);
     return pushState();
   });
 
@@ -770,19 +785,17 @@ function registerIpc() {
   });
 
   ipcMain.handle('brightness:set', (_e, { key, value }) => {
-    setBrightness({ [key]: value });
+    setBrightness({ [key]: value }, key);
     return pushState();
   });
 
-  // Linking brings every display to the primary's level at once.
   ipcMain.handle('brightness:link', (_e, on) => {
-    store.save({ linkDisplays: on === true });
-    const level = on === true ? linkedLevel() : null;
-    if (level !== null) {
-      const patch = {};
-      for (const display of filter.state.displays) patch[display.key] = level;
-      setBrightness(patch);
-    }
+    linkDisplays(on);
+    return pushState();
+  });
+
+  ipcMain.handle('brightness:reset', () => {
+    resetBrightness();
     return pushState();
   });
 
@@ -936,7 +949,7 @@ if (!app.requestSingleInstanceLock({ cli: process.argv.slice(1) })) {
     setTimeout(() => voice.warm(true), 15000);
 
     try {
-      globalShortcut.register(store.get().hotkey, () => setMode(nextMode(store.get().mode), undefined, { animate: true }));
+      globalShortcut.register(store.get().hotkey, cycleMode);
     } catch {
       /* another app owns the combo; the tray and window still work */
     }
