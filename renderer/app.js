@@ -1,3 +1,5 @@
+import { Curve } from './curve.js';
+
 const api = window.fckBlue;
 
 // Applied before the first IPC round trip, so a light-theme user never sees the

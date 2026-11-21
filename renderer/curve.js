@@ -8,7 +8,7 @@
 // one, and hands every change to onChange. Sampling matches src/scheduler.js,
 // so the screen follows the line that is drawn.
 
-const Curve = (() => {
+export const Curve = (() => {
   const DAY = 24 * 60;
   const SVGNS = 'http://www.w3.org/2000/svg';
   const PAD_TOP = 32;
