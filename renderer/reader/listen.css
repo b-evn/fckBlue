@@ -119,7 +119,10 @@ body:not(.night) .para-listen:hover, body:not(.night) .page-listen:hover { color
   background: rgba(30, 27, 24, 0.94);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
   transition: opacity 400ms ease;
+  /* In a narrow window the status gives way; the buttons keep their size. */
+  max-width: calc(100% - 24px);
 }
+.player > * { flex: none; }
 .player.resting { opacity: 0.28; }
 .player[hidden] { display: none; }
 .player .icon-button { width: 28px; height: 28px; border-radius: 999px; color: var(--faint); }
@@ -132,7 +135,7 @@ body:not(.night) .para-listen:hover, body:not(.night) .page-listen:hover { color
 body:not(.night) .player-play { background: var(--text); }
 .player-play .icon { width: 13px; height: 13px; }
 .player-status {
-  min-width: 64px; max-width: 240px; padding: 0 8px;
+  flex: 0 1 auto; min-width: 64px; max-width: 240px; padding: 0 8px;
   color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .player[data-state="warming"] .player-status, .player[data-state="loading"] .player-status { color: var(--muted); }
