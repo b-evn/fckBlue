@@ -660,8 +660,18 @@ function say(parts, ms = 5000) {
   el.say.replaceChildren(...parts);
   el.say.style.setProperty('--pip-x', `${Math.round(el.pip.getBoundingClientRect().left)}px`);
   el.say.hidden = false;
+  placeSay();
   if (ms) sayTimer = setTimeout(() => { el.say.hidden = true; }, ms);
 }
+// The bubble and the find bar share the top of the window; where they would
+// meet, the bubble moves under the find bar.
+function placeSay() {
+  el.say.classList.remove('under-find');
+  if (el.say.hidden || el.findbar.hidden) return;
+  if (el.say.getBoundingClientRect().right + 8 > el.findbar.getBoundingClientRect().left) el.say.classList.add('under-find');
+}
+new MutationObserver(placeSay).observe(el.findbar, { attributes: true, attributeFilter: ['hidden'] });
+addEventListener('resize', placeSay);
 function hideSay() {
   clearTimeout(sayTimer);
   live = false;
@@ -712,6 +722,7 @@ el.pip.addEventListener('click', () => {
   live = true;
   el.pip.setAttribute('aria-expanded', 'true');
   showWhere();
+  placeSay();
 });
 eventBus.on('pagechanging', () => { if (live) showWhere(); });
 

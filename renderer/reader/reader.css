@@ -195,6 +195,7 @@ body:not(.night) .lantern { opacity: 0.25; }
   animation: say-in 280ms var(--ease);
 }
 .say[hidden] { display: none; }
+.say.under-find { top: calc(var(--bar) + 8px + 38px + 8px); }
 .say b { color: var(--ink); font-weight: 650; }
 .say button {
   height: 26px; padding: 0 10px;
