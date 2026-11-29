@@ -182,9 +182,11 @@ body:not(.night) .lantern { opacity: 0.25; }
 .blink { transform-box: fill-box; transform-origin: 50% 60%; animation: blink 6.4s infinite; }
 @keyframes blink { 0%, 93%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(0.1); } }
 
-/* Pip says where you are, in a small bubble under it. */
+/* Pip says where you are, in a small bubble under it: reader.js sets --pip-x to
+   where Pip is, which moves with the contents button and a Mac's traffic lights. */
 .say {
-  position: absolute; top: calc(var(--bar) + 8px); left: 14px; z-index: 6;
+  position: absolute; top: calc(var(--bar) + 8px); left: var(--pip-x, 14px); z-index: 6;
+  max-width: calc(100% - var(--pip-x, 14px) - 14px);
   display: flex; align-items: center; gap: 10px;
   padding: 8px 8px 8px 14px;
   border: 1px solid var(--line-strong); border-radius: 4px 16px 16px 16px;
@@ -192,7 +194,6 @@ body:not(.night) .lantern { opacity: 0.25; }
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
   animation: say-in 280ms var(--ease);
 }
-:root[data-platform="mac"] .say { left: 112px; }
 .say[hidden] { display: none; }
 .say b { color: var(--ink); font-weight: 650; }
 .say button {

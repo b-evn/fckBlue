@@ -658,6 +658,7 @@ function say(parts, ms = 5000) {
   clearTimeout(sayTimer);
   live = false;
   el.say.replaceChildren(...parts);
+  el.say.style.setProperty('--pip-x', `${Math.round(el.pip.getBoundingClientRect().left)}px`);
   el.say.hidden = false;
   if (ms) sayTimer = setTimeout(() => { el.say.hidden = true; }, ms);
 }

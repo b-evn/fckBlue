@@ -54,7 +54,7 @@
     margin: 6px auto calc(env(safe-area-inset-bottom) + 40px);
     padding: 26px 20px;
   }
-  :root[data-platform="web"] .say { left: calc(env(safe-area-inset-left) + 8px); right: 8px; }
+  :root[data-platform="web"] .say { left: calc(env(safe-area-inset-left) + 8px); right: 8px; max-width: none; }
 
   :root[data-platform="web"] .findbar { left: 8px; right: 8px; }
   :root[data-platform="web"] .findbar input { flex: 1; width: auto; min-width: 0; }
