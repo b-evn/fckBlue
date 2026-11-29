@@ -21,6 +21,7 @@ const sun = require('./sun');
 const loginItem = require('./loginitem');
 const brightKeys = require('./brightkeys');
 const osd = require('./osd');
+const trayPopup = require('./traymenu');
 
 // English with a 24-hour clock: without it the OS hands an app with no
 // translations US English, and the time fields grow an AM/PM they have no room for.
@@ -89,6 +90,7 @@ function pushState() {
     reading: { shelf: reader.shelf(), ink: reader.ink(), inks: reader.INKS, default: reader.readerDefault(), phone: phone.status() },
   };
   if (win && !win.isDestroyed()) win.webContents.send('state:changed', payload);
+  if (popup) popup.refresh();
   return payload;
 }
 
@@ -617,6 +619,7 @@ function toggleWindow(trayBounds) {
 // --- tray -----------------------------------------------------------------
 
 let trayMenu = null;
+let popup = null;
 
 // The last documents you read, each with where you left off: back to a book at
 // night in one click.
@@ -630,7 +633,12 @@ function recentItems() {
   return [{ label: 'Reading', enabled: false }, ...items, { label: 'All reading…', click: () => openPanel('reading') }, { type: 'separator' }];
 }
 
+// macOS keeps the system menu: it belongs to the menu bar there.
 function buildTrayMenu() {
+  if (!MAC) {
+    if (popup) popup.refresh();
+    return;
+  }
   const { mode, schedule } = store.get();
   trayMenu = Menu.buildFromTemplate([
     { label: 'fckBlue', enabled: false },
@@ -654,16 +662,82 @@ function buildTrayMenu() {
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]);
-  // A macOS menu attached to the icon would swallow the left click, so there
-  // the click opens the window and the menu is a right click away.
-  if (!MAC) tray.setContextMenu(trayMenu);
+}
+
+// The window as it was asked for: shown, never toggled away.
+function openWindow() {
+  const bounds = tray ? tray.getBounds() : undefined;
+  if (!win || win.isDestroyed()) {
+    startedHidden = false;
+    createWindow(bounds);
+    return;
+  }
+  showWindow(bounds);
+}
+
+// What the Windows tray menu shows. Brightness is one level for every display,
+// the one the others follow; per display stays in the window.
+function popupState() {
+  const config = store.get();
+  const { displays } = filter.state;
+  const lead = levels.leadOf(config.brightness, displays);
+  return {
+    theme: config.theme,
+    mode: config.mode,
+    intensity: config.intensity,
+    modes: MODE_LIST,
+    brightness: displays.length ? (lead ? config.brightness[lead] : 1) : null,
+    minBrightness: store.MIN_BRIGHTNESS,
+    schedule: { enabled: config.schedule.enabled, points: config.schedule.points },
+    recents: reader.recents(4).map((r) => ({
+      key: r.key,
+      title: r.title,
+      where: whereIn(r),
+      progress: progressOf(r),
+      part: r.finished ? 1 : r.part,
+      finished: r.finished,
+    })),
+    hotkey: String(config.hotkey || '').replace(/CommandOrControl|CmdOrCtrl|Control/g, 'Ctrl'),
+  };
+}
+
+// Every control in the tray menu takes the same path as the window's.
+function popupAct(name, value, { close }) {
+  if (name === 'mode' && isMode(value)) setMode(value, undefined, { animate: value !== store.get().mode });
+  else if (name === 'intensity' && Number.isFinite(value)) setMode(store.get().mode, Math.min(1, Math.max(0, value)));
+  else if (name === 'brightness' && Number.isFinite(value)) {
+    const level = Math.min(1, Math.max(store.MIN_BRIGHTNESS, value));
+    const patch = {};
+    for (const display of filter.state.displays) patch[display.key] = level;
+    setBrightness(patch);
+  } else if (name === 'schedule') setSchedule({ enabled: value === true });
+  else if (name === 'read' && typeof value === 'string') {
+    close();
+    reader.openRemembered(value);
+  } else if (name === 'shelf') {
+    close();
+    openPanel('reading');
+  } else if (name === 'choose') {
+    close();
+    reader.chooseAndOpen();
+  } else if (name === 'window') {
+    close();
+    openWindow();
+  } else if (name === 'quit') app.quit();
 }
 
 function createTray() {
   tray = new Tray(trayImage(store.get().mode));
   // The click usually says where the icon is; when it does not, ask the tray.
   tray.on('click', (_event, bounds) => toggleWindow(bounds && bounds.width ? bounds : tray.getBounds()));
+  // A macOS menu attached to the icon would swallow the left click, so there
+  // the click opens the window and the menu is a right click away. Windows gets
+  // fckBlue's own menu.
   if (MAC) tray.on('right-click', () => tray.popUpContextMenu(trayMenu));
+  else {
+    popup = trayPopup.create({ getState: popupState, act: popupAct });
+    tray.on('right-click', (_event, bounds) => popup.open(bounds && bounds.width ? bounds : tray.getBounds()));
+  }
   // A PDF dropped on Pip in the menu bar opens in the reader.
   if (MAC) tray.on('drop-files', (_event, files) => files.forEach(reader.openAny));
   // And a link: a PDF, a book, or a web page read for its article.
