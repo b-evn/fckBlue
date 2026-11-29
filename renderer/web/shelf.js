@@ -4,7 +4,7 @@
 import { call, hello, flush, enqueue, onFlushed, waiting, keepFlushing, installWorker, standalone } from './net.js';
 import { kv, docs, memo, pending, keep } from './local.js';
 import { nightAt } from '/renderer/shared/daytime.mjs';
-import { hostOf as siteOf, whereIn, whenRead, progressOf, isFinished } from '/renderer/shared/reading.mjs';
+import { hostOf as siteOf, whereIn, whenRead, progressOf, isFinished, textKindOf } from '/renderer/shared/reading.mjs';
 import * as archive from './archive.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -408,11 +408,17 @@ $('file').addEventListener('change', async () => {
       return;
     } catch (err) {
       if (!err.offline) {
-        $('open-text').textContent = 'Open a PDF or book';
+        $('open-text').textContent = 'Open a document';
         notice(err.message);
         return;
       }
     }
+  }
+  // Markdown and text are set for reading by the PC.
+  if (textKindOf(file.name)) {
+    $('open-text').textContent = 'Open a document';
+    notice('Markdown and text files open through the PC. Try again when it is home.');
+    return;
   }
   const pid = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   await pending.put(pid, { blob: file, name: file.name });

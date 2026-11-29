@@ -414,10 +414,11 @@ async function api(req, res, url) {
   // A file from the phone: kept in Downloads here, so it is on the PC's shelf too.
   if (route === '/upload' && req.method === 'POST') {
     const bytes = await readBody(req, reader.MAX_BYTES);
-    const kind = reader.kindOf(bytes);
-    if (!kind) return send(res, 415, { error: 'That is not a PDF or an EPUB book.' });
     let name = decodeURIComponent(String(req.headers['x-name'] || '')).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().slice(0, 120);
-    if (!name.toLowerCase().endsWith(`.${kind}`)) name = `${name || 'document'}.${kind}`;
+    let kind = reader.kindOf(bytes);
+    if (!kind && reader.plainKindOf(name) && reader.isText(bytes)) kind = 'text';
+    if (!kind) return send(res, 415, { error: 'fckBlue reads PDFs, EPUB books, and Markdown or text files.' });
+    if (kind !== 'text' && !name.toLowerCase().endsWith(`.${kind}`)) name = `${name || 'document'}.${kind}`;
     const kept = reader.saveToDownloads(bytes, name);
     if (!kept) return send(res, 507, { error: 'There is no room for it in Downloads.' });
     return send(res, 200, opened({ file: kept.file, fetched: false, source: null, kind, name: path.basename(kept.file) }));

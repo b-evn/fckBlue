@@ -103,6 +103,15 @@ app.whenReady().then(async () => {
     check(memo.status === 200 && memo.json.key === 'doc:testdoc:2', 'identified, it gets the same key a window would');
     check(reader.shelf().some((f) => f.key === 'doc:testdoc:2' && f.from === 'file'), "it is on the PC's shelf");
 
+    // Markdown from the phone: kept as it is, read back as the book it opens as.
+    const md = Buffer.from('# Night notes\n\nA paragraph to read in bed.\n');
+    check((await request({ method: 'POST', path: '/api/upload', body: Buffer.from([0, 1, 2, 3]), headers: { ...as, 'X-Name': 'x.md' } })).status === 415, 'a file called .md that is not text is refused');
+    const upMd = await request({ method: 'POST', path: '/api/upload', body: md, headers: { ...as, 'X-Name': encodeURIComponent('Night notes.md') } });
+    check(upMd.status === 200 && upMd.json.kind === 'text', 'a Markdown file from the phone is taken');
+    check(fs.readFileSync(path.join(sandbox, 'Downloads', 'Night notes.md')).equals(md), 'and kept in Downloads as it came');
+    const mdBack = await request({ path: `/api/file?ref=${upMd.json.ref}`, headers: as });
+    check(mdBack.status === 200 && mdBack.headers['x-kind'] === 'epub' && mdBack.text.startsWith('PK') && decodeURIComponent(mdBack.headers['x-name']) === 'Night notes.md', 'the phone reads it back as a book, under its own name');
+
     // What the phone did while away, in one go, oldest first; older never beats newer.
     const now = Date.now();
     const sync = await request({ method: 'POST', path: '/api/sync', headers: as, body: JSON.stringify({ ops: [
