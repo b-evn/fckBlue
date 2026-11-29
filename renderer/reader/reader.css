@@ -384,7 +384,9 @@ body.night .book img.img-doc { filter: url(#fck-darken); }
   border: 1px solid var(--line-strong); border-radius: 999px;
   background: var(--raised-strong);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-  white-space: nowrap;
+  /* One line where it fits; a long one wraps inside the window. */
+  width: max-content; max-width: calc(100% - 32px);
+  text-align: center;
 }
 .notice[hidden] { display: none; }
 

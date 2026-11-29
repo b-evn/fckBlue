@@ -132,4 +132,4 @@
 .sheet-size { min-width: 46px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sheet-fit { height: 30px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
 
-:root[data-platform="web"] .notice { bottom: calc(env(safe-area-inset-bottom) + 20px); max-width: calc(100% - 32px); white-space: normal; text-align: center; }
+:root[data-platform="web"] .notice { bottom: calc(env(safe-area-inset-bottom) + 20px); }
