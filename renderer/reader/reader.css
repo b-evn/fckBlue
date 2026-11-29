@@ -25,6 +25,11 @@
 body[data-ink="red"] { --ink: #DE5242; --ink-glow: rgba(222, 82, 66, 0.45); }
 body[data-ink="amber"] { --ink: #E8A868; --ink-glow: rgba(232, 168, 104, 0.4); }
 body[data-ink="sepia"] { --ink: #DACEBE; --ink-glow: rgba(218, 206, 190, 0.3); }
+/* Selected text: a veil over the page, a step darker by day and a step lighter at
+   night, never a hue, so it reads the same under every ink. Words under it lift
+   with it: on a PDF page the veil lies over them; in text it is mixed into them. */
+body { --veil: rgb(34 28 23); --veil-a: 18%; --select: color-mix(in srgb, var(--veil) var(--veil-a), transparent); }
+body.night { --veil: rgb(255 240 224); --veil-a: 16%; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -304,8 +309,11 @@ body.night .pdfViewer .page.loadingIcon::after { background: var(--ink); }
 @keyframes page-eyes { 0%, 100% { opacity: 0.2; } 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .pdfViewer .page.loadingIcon::after { animation: none; opacity: 0.4; } }
 
-/* Selection, find matches and links, made for the dark page and never blue. */
-body.night .textLayer ::selection { background: color-mix(in srgb, var(--ink) 35%, transparent); }
+/* Selection, find matches and links, made for the dark page and never blue. pdf.js
+   draws a selection of its own over the page (.selection), blue unless told; the
+   text layer's ::selection is for where it can't. */
+.pdfViewer .canvasWrapper .selection { background: var(--select); }
+.textLayer ::selection { background: var(--select); }
 body.night .textLayer .highlight { background-color: rgba(255, 194, 51, 0.24); }
 body.night .textLayer .highlight.selected { background-color: color-mix(in srgb, var(--ink) 45%, transparent); }
 body.night .annotationLayer .linkAnnotation > a:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); box-shadow: none; }
@@ -352,7 +360,7 @@ body.night .book { --book-paper: var(--paper); --book-ink: var(--ink); }
 .book table { border-collapse: collapse; margin: 1em 0; font-size: 0.92em; }
 .book td, .book th { padding: 0.3em 0.6em; border: 1px solid color-mix(in srgb, var(--book-ink) 20%, transparent); }
 .book .footnote { font-size: 0.86em; opacity: 0.85; }
-.book ::selection { background: color-mix(in srgb, var(--book-ink) 30%, transparent); }
+.book ::selection { background: var(--select); color: color-mix(in srgb, var(--book-ink) calc(100% - var(--veil-a)), var(--veil)); }
 /* Images: shown only once judged, so nothing white flashes in. Photos keep
    their colours a little dimmed at night; paper-like ones darken with the page. */
 .book img { display: block; max-width: 100%; height: auto; margin: 1.2em auto; border-radius: 2px; }

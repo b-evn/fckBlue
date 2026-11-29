@@ -87,7 +87,7 @@ body.text-mode.night { --tv-paper: var(--paper); --tv-ink: var(--ink); }
 .tv .hide { display: none; }
 .tv .i { font-style: italic; }
 .tv .b { font-weight: 620; }
-.tv ::selection { background: color-mix(in srgb, var(--tv-ink) 30%, transparent); }
+.tv ::selection { background: var(--select); color: color-mix(in srgb, var(--tv-ink) calc(100% - var(--veil-a)), var(--veil)); }
 
 .tv-runhead {
   display: flex; gap: 1.2em; align-items: center;
