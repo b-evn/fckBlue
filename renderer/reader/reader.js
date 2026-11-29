@@ -732,7 +732,64 @@ el.zoomIn.addEventListener('click', () => zoom(1.2));
 el.zoomOut.addEventListener('click', () => zoom(1 / 1.2));
 el.zoomValue.addEventListener('click', fit);
 el.zoomValue.title = 'Fit to a reading width';
-el.more.addEventListener('click', () => (WEB ? openMore() : api.menu()));
+
+// The bar keeps what fits. Steps in the order they go when the window narrows;
+// the title keeps a few words until everything else that can go has gone.
+const bar = document.querySelector('.bar');
+const barStart = bar.querySelector('.bar-start');
+const barEnd = bar.querySelector('.bar-end');
+const dropped = (step) => bar.classList.contains(`drop-${step}`);
+const DROPS = ['file', 'zoom', 'pages', 'inks', 'views', 'night-label', 'title', 'find'];
+const TITLE_KEEPS = 72;
+function barCrowded(wholeTitle) {
+  const px = (v) => parseFloat(v) || 0;
+  const style = getComputedStyle(bar);
+  const room = bar.clientWidth - px(style.paddingLeft) - px(style.paddingRight) - px(style.columnGap);
+  const titleBox = el.title.parentElement;
+  const pieces = [...barStart.children].filter((c) => (c === titleBox ? !dropped('title') : c.offsetWidth > 0));
+  let need = px(getComputedStyle(barStart).columnGap) * Math.max(0, pieces.length - 1);
+  for (const c of pieces) {
+    if (c !== titleBox) need += c.offsetWidth;
+    else {
+      const file = el.file.offsetWidth ? el.file.scrollWidth + px(getComputedStyle(titleBox).columnGap) : 0;
+      need += wholeTitle ? el.title.scrollWidth + file : Math.min(el.title.scrollWidth, TITLE_KEEPS);
+    }
+  }
+  return need + barEnd.offsetWidth > room + 0.5;
+}
+function fitBar() {
+  for (const step of DROPS) bar.classList.remove(`drop-${step}`);
+  // The file name only while the whole title fits beside it.
+  if (barCrowded(true)) bar.classList.add('drop-file');
+  for (const step of DROPS.slice(1)) {
+    if (!barCrowded(false)) break;
+    bar.classList.add(`drop-${step}`);
+  }
+}
+new ResizeObserver(fitBar).observe(bar);
+{
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; fitBar(); });
+  }).observe(bar, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+}
+document.fonts.ready.then(fitBar);
+
+// What the bar had no room for is in More: the view, the inks, Find.
+el.more.addEventListener('click', () => (WEB ? openMore() : api.menu({
+  view: dropped('views') && el.views && !el.views.hidden ? (textMode ? 'text' : 'page') : null,
+  ink: dropped('inks') ? ink : null,
+  find: dropped('find'),
+})));
+if (api.onPick) {
+  api.onPick((pick) => {
+    if (pick.view) el.views.querySelector(`[data-view="${pick.view}"]`).click();
+    if (pick.ink) el.inks.querySelector(`[data-ink="${pick.ink}"]`).click();
+    if (pick.find) openFind();
+  });
+}
 if (api.onExport) api.onExport(() => openExport());
 
 // On Windows the bar draws its own window controls; a Mac keeps its traffic lights.

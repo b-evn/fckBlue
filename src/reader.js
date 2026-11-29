@@ -747,10 +747,29 @@ function registerIpc() {
     return path.basename(filePath);
   });
 
-  ipcMain.on('reader:menu', (event) => {
+  // More. extra names what the bar had no room for in a narrow window: the
+  // view (the one showing), the ink (the one chosen) and Find (its keys).
+  ipcMain.on('reader:menu', (event, extra = {}) => {
     const entry = entryFor(event);
     if (!entry) return;
+    const pick = (what) => () => event.sender.send('reader:pick', what);
+    const { view, ink, find } = extra || {};
+    const narrow = [
+      ...(view ? [
+        { label: 'Read as pages', type: 'radio', checked: view === 'page', click: pick({ view: 'page' }) },
+        { label: 'Read as text', type: 'radio', checked: view === 'text', click: pick({ view: 'text' }) },
+        { type: 'separator' },
+      ] : []),
+      ...(ink ? [
+        { label: 'Ink', submenu: INKS.map((name) => ({
+          label: name[0].toUpperCase() + name.slice(1), type: 'radio', checked: name === ink, click: pick({ ink: name }),
+        })) },
+      ] : []),
+      ...(find ? [{ label: 'Find in document', accelerator: 'CmdOrCtrl+F', registerAccelerator: false, click: pick({ find: true }) }] : []),
+    ];
+    if (narrow.length && narrow[narrow.length - 1].type !== 'separator') narrow.push({ type: 'separator' });
     const menu = Menu.buildFromTemplate([
+      ...narrow,
       { label: 'Save as night PDF…', enabled: entry.kind === 'pdf', click: () => event.sender.send('reader:export') },
       { type: 'separator' },
       { label: entry.article ? 'Open the web page' : 'Open in…', enabled: !entry.article || !!entry.source, click: async () => {

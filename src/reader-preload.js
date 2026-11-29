@@ -13,7 +13,9 @@ contextBridge.exposeInMainWorld('reader', {
   savePlace: (place) => ipcRenderer.send('reader:place', place),
   setImage: (id, kind) => ipcRenderer.send('reader:image', { id, kind }),
   openIn: () => ipcRenderer.invoke('reader:open-in'),
-  menu: () => ipcRenderer.send('reader:menu'),
+  // More, with whatever the bar had no room for; a choice there comes back as a pick.
+  menu: (extra) => ipcRenderer.send('reader:menu', extra),
+  onPick: (handler) => ipcRenderer.on('reader:pick', (_e, pick) => handler(pick)),
   windowControl: (action) => ipcRenderer.send('reader:window', action),
   onMaximized: (handler) => ipcRenderer.on('reader:maximized', (_e, maximized) => handler(maximized)),
   // A PDF dropped on the reader opens in a window of its own.

@@ -142,13 +142,25 @@ body:not(.night) .inks { opacity: 0.45; }
 }
 body:not(.night) .progress { background: var(--faint); box-shadow: none; }
 
-/* Where you are, under the title: only where the bar has no room for the page box (a phone). */
+/* Where you are, under the title: only where the bar has no room for the page box. */
 .page-line { display: none; }
 
-/* Narrow windows keep what reading needs. */
-@media (max-width: 820px) { .title span { display: none; } }
-@media (max-width: 700px) { .zoom, .zoom + .divider { display: none; } }
-@media (max-width: 560px) { .pages, .pages + .divider { display: none; } }
+/* Narrow windows keep what reading needs. reader.js measures the bar and drops
+   what fits least, a step at a time: the file name, zoom (the keys still work),
+   the page box (where you are moves under the title), the inks, the view switch
+   and Find (both then in More), Night's word, and last the title. */
+.bar.drop-file #file,
+.bar.drop-zoom .zoom, .bar.drop-zoom .zoom + .divider,
+.bar.drop-pages .pages, .bar.drop-pages .pages + .divider,
+.bar.drop-inks .inks,
+.bar.drop-views .views, .bar.drop-views .views-divider,
+.bar.drop-find #find-toggle,
+.bar.drop-title .title { display: none; }
+.bar.drop-pages .title { flex-direction: column; align-items: flex-start; gap: 0; }
+.bar.drop-pages .title b { max-width: 100%; }
+.bar.drop-pages .page-line { display: block; font-size: 11px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.bar.drop-night-label .night-chip { padding: 0 8px; }
+.bar.drop-night-label .night-chip span { display: none; }
 
 /* Pip ------------------------------------------------------------------------------- */
 
