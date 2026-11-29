@@ -202,7 +202,7 @@ if ($args.Count -gt 0) {
   if ($args -contains '--help' -or $args -contains '-h') {
     Write-Host 'usage: fckBlue [--mode normal|redonly|noblue|mono] [--intensity 0-100]'
     Write-Host '               [--brightness 20-100|up|down] [--schedule on|off]'
-    Write-Host '               [--read file.pdf|book.epub|link]'
+    Write-Host '               [--read file.pdf|book.epub|notes.md|link]'
     Write-Host '       fckBlue            this panel opens instead'
     exit 0
   }

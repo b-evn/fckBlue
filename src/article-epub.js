@@ -108,8 +108,9 @@ const xhtmlHead = (title, lang) => `<?xml version="1.0" encoding="utf-8"?>
 <head><meta charset="utf-8"/><title>${esc(title)}</title></head>`;
 
 // One article in, the bytes of its EPUB out. `body` is the chapter's XHTML
-// body content, its pictures already pointing at images/<name>.
-function epub({ id, title, author = '', site = '', lang = '', published = '', source, body, headings = [], images = [] }) {
+// body content, its pictures already pointing at images/<name>. `type` says
+// what it is to the reader: an article, a document (Markdown, text), or a book.
+function epub({ id, title, author = '', site = '', lang = '', published = '', source, type = 'article', body, headings = [], images = [] }) {
   const stamp = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   const manifest = images.map((img, i) => `<item id="img${i}" href="images/${esc(img.name)}" media-type="${esc(img.type)}"/>`).join('\n    ');
   const opf = `<?xml version="1.0" encoding="utf-8"?>
@@ -122,7 +123,7 @@ function epub({ id, title, author = '', site = '', lang = '', published = '', so
     ${site ? `<dc:publisher>${esc(site)}</dc:publisher>` : ''}
     ${published ? `<dc:date>${esc(published)}</dc:date>` : ''}
     <dc:source>${esc(source)}</dc:source>
-    <dc:type>article</dc:type>
+    <dc:type>${esc(type)}</dc:type>
     <meta property="dcterms:modified">${stamp}</meta>
   </metadata>
   <manifest>

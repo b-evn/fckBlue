@@ -85,6 +85,8 @@ export async function openBook({ token, files = null, container, overrideFor }) 
   const webArticle = text(firstNS(opf, 'type')) === 'article' && /^https?:/i.test(source)
     ? { source, site: text(firstNS(opf, 'publisher')) }
     : null;
+  // So does Markdown or a text file without chapters: one running text.
+  const plainDocument = text(firstNS(opf, 'type')) === 'document';
 
   const manifest = new Map();
   for (const item of allNS(opf, 'item')) {
@@ -380,6 +382,8 @@ export async function openBook({ token, files = null, container, overrideFor }) 
     id: identifier,
     // A web article: where it came from, and the site's name.
     web: webArticle,
+    // Read through as one text, so what is left of it is time, not chapters.
+    timed: !!webArticle || plainDocument,
     chapters: units.length,
     contents: toc,
     // The chapters as laid out, for reading aloud and marks.

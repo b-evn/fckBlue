@@ -42,7 +42,7 @@ A white page is mostly lit pixels. The same text light on dark gives off a fract
   <img alt="A slider sweeps across this README, opened as a PDF in the Night Reader: black text on white by day, coral text on warm dark paper at night, the pictures in colour on both sides." src="docs/reading-dark.png">
 </picture>
 
-The **Night Reader** opens PDFs, EPUB books and web articles on warm dark paper, in Ember, red, amber or sepia. Photos keep their colours; plots, scans and line art darken with the text. It keeps your place, contents and marks. Drop a PDF, a book or a link on Pip to open it.
+The **Night Reader** opens PDFs, EPUB books, Markdown and text files, and web articles on warm dark paper, in Ember, red, amber or sepia. Photos keep their colours; plots, scans and line art darken with the text. It keeps your place, contents and marks. Drop a document or a link on Pip to open it.
 
 ### Text view
 
@@ -69,6 +69,15 @@ A link to a web page opens as its article: the text and pictures, without menus,
 - The article is found by [Readability](https://github.com/mozilla/readability), the engine behind Firefox's reader view, on your own machine. Pages that build themselves with scripts or sit behind a login stay out of reach.
 
 For whole sites, [Dark Reader](https://darkreader.org) with *Automation › System color scheme* follows Dark appearance at night.
+
+### Markdown and text
+
+A `.md` or `.txt` file opens in the reader's own type, like a book.
+
+- Markdown keeps its headings as contents, plus its tables, code, and the pictures stored beside the file.
+- Plain text joins hard-wrapped lines into paragraphs. Verse keeps its line breaks, and lines like *CHAPTER IV.* become chapters.
+- A Project Gutenberg file opens at the start of the book, with its title and author, and a `.txt` link opens like a local file.
+- An edited file keeps your place and marks.
 
 ## Listening
 

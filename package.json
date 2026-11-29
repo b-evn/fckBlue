@@ -14,7 +14,7 @@
     "dist": "electron-builder --win",
     "predist:mac": "node tools/clean-dist.js && npm run icons",
     "dist:mac": "electron-builder --mac",
-    "test": "node tools/test-schedule.js && node tools/test-brightkeys.js && node tools/test-night.js && node tools/test-appearance.js && node --no-warnings tools/test-classifier.mjs && node --no-warnings tools/test-titles.mjs && node --no-warnings tools/test-reflow.mjs && node --no-warnings tools/test-article.mjs && node --no-warnings tools/test-speech.mjs && node --no-warnings tools/test-web.mjs && electron tools/test-reader.js && electron tools/test-articles.js && electron tools/test-web-server.js",
+    "test": "node tools/test-schedule.js && node tools/test-brightkeys.js && node tools/test-night.js && node tools/test-appearance.js && node --no-warnings tools/test-classifier.mjs && node --no-warnings tools/test-titles.mjs && node --no-warnings tools/test-reflow.mjs && node --no-warnings tools/test-article.mjs && node --no-warnings tools/test-plain.mjs && node --no-warnings tools/test-speech.mjs && node --no-warnings tools/test-web.mjs && electron tools/test-reader.js && electron tools/test-articles.js && electron tools/test-text.js && electron tools/test-web-server.js",
     "test:listen": "electron tools/test-listen.js",
     "web": "electron tools/serve-web.js"
   },
@@ -22,13 +22,13 @@
     "@mozilla/readability": "0.6.0",
     "fflate": "0.8.3",
     "koffi": "^3.3.0",
+    "marked": "18.1.3",
     "pdfjs-dist": "6.4.299",
     "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
     "electron": "^44.0.1",
     "electron-builder": "^26.0.12",
-    "marked": "^18.1.3",
     "upng-js": "^2.1.0"
   },
   "build": {
@@ -53,6 +53,10 @@
         "LSUIElement": true,
         "NSAppleEventsUsageDescription": "fckBlue switches your Mac to dark appearance during Night, and back after."
       },
+      "fileAssociations": [
+        { "ext": ["md", "markdown"], "name": "Markdown Document", "role": "Viewer", "rank": "Alternate" },
+        { "ext": "txt", "name": "Plain Text Document", "role": "Viewer", "rank": "Alternate" }
+      ],
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extraResources": [

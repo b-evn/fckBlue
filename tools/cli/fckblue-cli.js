@@ -148,7 +148,7 @@ async function runFlags(args) {
   if (args.includes('--help') || args.includes('-h')) {
     console.log('usage: fckblue [--mode normal|redonly|noblue] [--intensity 0-100]');
     console.log('               [--brightness 20-100|up|down] [--schedule on|off]');
-    console.log('               [--read file.pdf|book.epub|link]');
+    console.log('               [--read file.pdf|book.epub|notes.md|link]');
     console.log('       fckblue            this panel opens instead');
     return;
   }

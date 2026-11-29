@@ -360,6 +360,16 @@ function streamDoc(req, res, file, kind, name) {
   return sendFile(req, res, file, type, { 'X-Kind': kind, 'X-Name': encodeURIComponent(name || path.basename(file)), 'Cache-Control': 'no-store' });
 }
 
+// Markdown or text goes to the phone as the EPUB it is read as, under its own name.
+async function sendTextDoc(req, res, file, name) {
+  const { bytes } = await reader.readDoc(file);
+  res.writeHead(200, {
+    ...COMMON, 'Content-Type': 'application/epub+zip', 'Content-Length': bytes.length, 'Cache-Control': 'no-store',
+    'X-Kind': 'epub', 'X-Name': encodeURIComponent(name || path.basename(file)),
+  });
+  return res.end(req.method === 'HEAD' ? undefined : bytes);
+}
+
 const netFetch = (url, opts) => net.fetch(url, opts);
 
 async function api(req, res, url) {
@@ -389,6 +399,7 @@ async function api(req, res, url) {
     const src = reader.sourceOf(key);
     if (!src) return send(res, 404, { error: 'That is no longer on the shelf.' });
     const file = src.file || await fetchOnce(src.source);
+    if (reader.plainKindOf(file)) return sendTextDoc(req, res, file, path.basename(file));
     const { kind } = await reader.readDoc(file);
     return streamDoc(req, res, file, kind, path.basename(file));
   }
@@ -396,6 +407,7 @@ async function api(req, res, url) {
   if (route === '/file') {
     const entry = refs.get(url.searchParams.get('ref') || '');
     if (!entry) return send(res, 404, { error: 'Open it again from the shelf.' });
+    if (entry.kind === 'text') return sendTextDoc(req, res, entry.file, entry.name);
     return streamDoc(req, res, entry.file, entry.kind, entry.name);
   }
 
@@ -419,8 +431,8 @@ async function api(req, res, url) {
     return send(res, 200, opened({ file, fetched: true, source: link, kind, name: path.basename(file) }));
   }
 
-  // A link saved on the phone for later. An article is read here and kept,
-  // and on the shelf at once; a PDF or a book waits there by its link.
+  // A link saved on the phone for later. An article is read here and kept, and
+  // on the shelf at once; a PDF, a book or a text file waits there by its link.
   if (route === '/save' && req.method === 'POST') {
     const { url: link } = await readJson(req);
     if (typeof link !== 'string' || link.length > 4000 || !/^https?:\/\/[^\s]+$/i.test(link)) return send(res, 400, { error: 'That is not a web link.' });

@@ -1,5 +1,5 @@
 import { Curve } from './curve.js';
-import { hostOf, whereIn, whenRead, progressOf } from './shared/reading.mjs';
+import { hostOf, whereIn, whenRead, progressOf, READABLE } from './shared/reading.mjs';
 
 const api = window.fckBlue;
 
@@ -459,7 +459,7 @@ function renderBrightness() {
 
 // --- reading ----------------------------------------------------------------
 
-const KIND_ICON = { pdf: '#i-page', epub: '#i-book', article: '#i-article', link: '#i-fetched' };
+const KIND_ICON = { pdf: '#i-page', text: '#i-page', epub: '#i-book', article: '#i-article', link: '#i-fetched' };
 const iconFor = (item) => KIND_ICON[item.from === 'link' ? 'link' : item.kind] || KIND_ICON.pdf;
 
 const byline = (item) => item.author || item.host;
@@ -548,7 +548,7 @@ function renderReading() {
   // The empty shelf says how to fill it already.
   const phones = state.reading.phone && state.reading.phone.on && state.reading.phone.devices.length;
   const kept = phones ? `Kept on this ${MAC ? 'Mac' : 'PC'} and your paired ${phones === 1 ? 'phone' : 'phones'}.` : `Kept on this ${MAC ? 'Mac' : 'PC'} only.`;
-  el.readingFoot.textContent = shelf.length ? `Drop or paste a PDF, a book or a link anywhere here. ${kept}` : kept;
+  el.readingFoot.textContent = shelf.length ? `Drop or paste a PDF, a book, a text file or a link anywhere here. ${kept}` : kept;
   el.forgetAll.hidden = !shelf.length;
   renderPhone(state.reading.phone);
 }
@@ -973,8 +973,9 @@ function readLink(link) {
   showToast(`Opening ${host}…`);
 }
 
-// A PDF or EPUB dropped anywhere on the window opens in the reader, as does a
-// link to one. Pip leans in while something is held over the window.
+// A PDF, a book or a text file dropped anywhere on the window opens in the
+// reader, as does a link to one. Pip leans in while something is held over the
+// window.
 document.addEventListener('dragover', (event) => {
   event.preventDefault();
   el.body.toggleAttribute('data-drop', true);
@@ -985,7 +986,7 @@ document.addEventListener('dragleave', (event) => {
 document.addEventListener('drop', (event) => {
   event.preventDefault();
   el.body.removeAttribute('data-drop');
-  const files = [...event.dataTransfer.files].filter((f) => /\.(pdf|epub)$/i.test(f.name));
+  const files = [...event.dataTransfer.files].filter((f) => READABLE.test(f.name));
   for (const file of files) api.readDropped(file);
   const link = event.dataTransfer.getData('text/uri-list');
   if (!files.length && link) readLink(link.split('\n')[0].trim());

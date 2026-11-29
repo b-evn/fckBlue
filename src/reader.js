@@ -16,6 +16,7 @@ const { app, BrowserWindow, Menu, protocol, net, ipcMain, dialog, shell, screen,
 const voice = require('./voice');
 const article = require('./article');
 const { isHtml, hashOf, cleanUrl } = require('./article-epub');
+const plain = require('./plain-epub');
 
 const SCHEME = 'fckblue';
 const ROOT = path.join(__dirname, '..');
@@ -146,7 +147,10 @@ const linkKey = (link) => `link:${hashOf(link)}`;
 function identify(entry, { id, title, author, pages }) {
   const key = `doc:${String(id).slice(0, 96)}`;
   const known = memory.files.find((f) => f.key === key);
-  const old = !known && memory.files.find((f) => f.key === entry.pathKey || (entry.source && f.key === linkKey(entry.source)));
+  const old = !known && memory.files.find((f) => f.key === entry.pathKey || (entry.source && f.key === linkKey(entry.source))
+    // A text file is known by what it says, so an edited one is new: it takes
+    // over the place and marks of the copy that was at the same path.
+    || (entry.kind === 'text' && f.kind === 'text' && f.path && entry.file && !entry.fetched && path.resolve(f.path) === path.resolve(entry.file)));
   if (old) memory.files = memory.files.filter((f) => f !== old);
   // A saved link that turns out to be something already on the shelf goes.
   if (known && entry.source) memory.files = memory.files.filter((f) => f.key !== linkKey(entry.source));
@@ -179,7 +183,7 @@ function recentsChanged() {
   recentsTimer = setTimeout(() => onRecents(), 300);
 }
 
-const { hostOf, isFinished, kindOf } = require('../renderer/shared/reading.mjs');
+const { hostOf, isFinished, kindOf, READABLE, READABLE_EXTENSIONS, withoutExt } = require('../renderer/shared/reading.mjs');
 
 // What you have read that can still be opened, a file where it was or a link,
 // newest first.
@@ -190,7 +194,7 @@ function shelf(count = 40) {
     .slice(0, count)
     .map((f) => ({
       key: f.key,
-      title: f.title || (f.path ? path.basename(f.path).replace(/\.(pdf|epub)$/i, '') : hostOf(f.source)),
+      title: f.title || (f.path ? withoutExt(path.basename(f.path)) : hostOf(f.source)),
       author: f.author || f.site || '',
       // How it shows: an article is a book underneath, but not to look at.
       kind: f.article ? 'article' : f.kind || (f.unit === 'ch.' ? 'epub' : 'pdf'),
@@ -309,8 +313,8 @@ async function saveArticle(bytes, contentType, landed, link) {
 // main process, which left every redirecting link (Project Gutenberg's, say) to
 // time out.
 //
-// A PDF or a book lands in temp; a web page is read for its article, which is
-// kept (article.js). Either way, the file to open comes back.
+// A PDF, a book or a text file lands in temp; a web page is read for its
+// article, which is kept (article.js). Either way, the file to open comes back.
 async function fetchLink(link) {
   const kept = keptArticle(link);
   if (kept) return kept.path;
@@ -340,14 +344,20 @@ async function fetchLink(link) {
       chunks.push(Buffer.from(chunk));
     }
     const bytes = Buffer.concat(chunks);
-    const kind = kindOf(bytes);
-    if (!kind) {
-      const type = response.headers.get('content-type') || '';
-      if (!isHtml(bytes, type)) throw new Error('That link is not a web page, a PDF or an EPUB book.');
-      return await saveArticle(bytes, type, landed.toString(), link);
-    }
+    const type = response.headers.get('content-type') || '';
     const fromHeader = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(response.headers.get('content-disposition') || '');
-    const name = safeName(fromHeader ? decodeURIComponent(fromHeader[1]) : path.basename(landed.pathname), kind);
+    const given = fromHeader ? decodeURIComponent(fromHeader[1]) : path.basename(landed.pathname);
+    let kind = kindOf(bytes);
+    if (!kind && isHtml(bytes, type)) return await saveArticle(bytes, type, landed.toString(), link);
+    // A text file on the web, a book from Project Gutenberg say, is read as
+    // one on disk is: by its name, or else by what the server calls it.
+    if (!kind && plain.isText(bytes)) {
+      if (plain.plainKindOf(given)) kind = path.extname(given).slice(1).toLowerCase();
+      else if (/^text\/(markdown|x-markdown)\b/i.test(type)) kind = 'md';
+      else if (/^text\/plain\b/i.test(type)) kind = 'txt';
+    }
+    if (!kind) throw new Error('That link is not a web page, a PDF, an EPUB book or a text file.');
+    const name = safeName(given, kind);
     fs.mkdirSync(tempDir(), { recursive: true });
     const file = path.join(fs.mkdtempSync(path.join(tempDir(), 'f-')), name);
     fs.writeFileSync(file, bytes);
@@ -373,13 +383,17 @@ function sendAll(channel, payload) {
   }
 }
 
+// A document's bytes as the reader takes them. Markdown and text have no
+// signature and are known by their name; they come back as the EPUB they are
+// read as (plain-epub.js), with kind 'text' for the shelf.
 async function readDoc(file) {
   const stat = await fs.promises.stat(file);
   if (stat.size > MAX_BYTES) throw new Error('That file is over 200 MB.');
   const bytes = await fs.promises.readFile(file);
   const kind = kindOf(bytes);
-  if (!kind) throw new Error('That file is not a PDF or an EPUB book.');
-  return { bytes, stat, kind };
+  if (kind) return { bytes, stat, kind };
+  if (plain.plainKindOf(file)) return { bytes: await plain.plainBook(bytes, { file }), stat, kind: 'text' };
+  throw new Error('fckBlue reads PDFs, EPUB books, and Markdown or text files.');
 }
 
 function unpackBook(bytes) {
@@ -429,7 +443,7 @@ async function open(file, { fetched = false, source = null, hidden = false } = {
     minWidth: 420,
     minHeight: 360,
     show: false,
-    title: name.replace(/\.(pdf|epub)$/i, ''),
+    title: withoutExt(name),
     backgroundColor: DESK,
     // The page draws its own bar. On a Mac the traffic lights sit inside it; on
     // Windows the bar draws its own minimize, maximize and close.
@@ -446,7 +460,7 @@ async function open(file, { fetched = false, source = null, hidden = false } = {
   });
   if (!MAC) win.removeMenu();
   const id = win.webContents.id;
-  const book = doc.kind === 'epub' ? unpackBook(doc.bytes) : null;
+  const book = doc.kind === 'pdf' ? null : unpackBook(doc.bytes);
   windows.set(id, { win, file, pathKey, key: null, fetched, source: kept ? kept.source : source, kind: doc.kind, article: !!kept });
   if (!fetched && !kept) app.addRecentDocument(file);
   // fckBlue lives in the menu bar, but a document is something you switch to:
@@ -478,7 +492,7 @@ async function open(file, { fetched = false, source = null, hidden = false } = {
   windows.get(id).send = () => {
     win.webContents.send('reader:document', {
       name,
-      kind: doc.kind,
+      kind: doc.kind === 'pdf' ? 'pdf' : 'epub',
       // A PDF travels as bytes; a book is read from its unpacked files.
       bytes: doc.kind === 'pdf' ? doc.bytes : null,
       book,
@@ -503,18 +517,18 @@ async function openLink(link, { hidden = false } = {}) {
 
 async function chooseAndOpen() {
   const { canceled, filePaths } = await dialog.showOpenDialog({
-    title: 'Read a PDF or a book',
+    title: 'Read a document',
     properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'PDF or EPUB', extensions: ['pdf', 'epub'] }],
+    filters: [{ name: 'PDF, EPUB, Markdown or text', extensions: READABLE_EXTENSIONS }],
   });
   if (!canceled) for (const file of filePaths) await open(file);
 }
 
-// Anything that looks like a PDF or book path, or a web link.
+// Anything that looks like a document's path, or a web link.
 function openAny(target) {
   if (!target) return;
   if (/^https?:\/\//i.test(target)) openLink(target);
-  else if (/\.(pdf|epub)$/i.test(target) && fs.existsSync(target)) open(path.resolve(target));
+  else if (READABLE.test(target) && fs.existsSync(target)) open(path.resolve(target));
 }
 
 // --- handing a file to another app -------------------------------------------------
@@ -555,7 +569,7 @@ async function openIn(entry) {
   if (!MAC) {
     // Windows' own "Open with" chooser.
     require('child_process').spawn('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', file], { detached: true, stdio: 'ignore' }).unref();
-  } else if (defaults.isDefault()) {
+  } else if (entry.kind === 'pdf' && defaults.isDefault()) {
     // fckBlue is the default, so the default would just open it here again.
     require('child_process').spawn('open', ['-a', 'Preview', file], { detached: true, stdio: 'ignore' }).unref();
   } else {
@@ -794,7 +808,8 @@ function sourceOf(key) {
 }
 
 // A link saved from the phone, for later: an article is kept and on the shelf
-// at once; a PDF or a book is on the shelf by its link until it is first read.
+// at once; a PDF, a book or a text file is on the shelf by its link until it is
+// first read.
 async function saveLink(link) {
   const file = await fetchLink(link);
   const known = memory.files.find((f) => f.path && path.resolve(f.path) === path.resolve(file));
@@ -806,7 +821,7 @@ async function saveLink(link) {
     return { key: already.key, kind, title: already.title };
   }
   const key = linkKey(link);
-  const title = clip(path.basename(file).replace(/\.(pdf|epub)$/i, ''), 200);
+  const title = clip(withoutExt(path.basename(file)), 200);
   remember(key, { title, kind, source: link, path: null, pages: null, at: Date.now() });
   return { key, kind, title };
 }
@@ -837,7 +852,7 @@ function init(hooks) {
 }
 
 module.exports = {
-  registerScheme, init, open, openLink, openAny, chooseAndOpen, sweepTemp, recents, shelf, openRemembered, forget, restore,
+  registerScheme, init, open, openLink, openAny, chooseAndOpen, READABLE, sweepTemp, recents, shelf, openRemembered, forget, restore,
   setInk, ink: () => memory.ink, INKS,
   // Whether fckBlue opens PDFs, for the window's Reading tab.
   readerDefault: () => defaults.status(),
@@ -845,7 +860,7 @@ module.exports = {
   // Main tells every reader when Night changes.
   setNight: (night) => sendAll('reader:night', night),
   web: {
-    sourceOf, identifyFrom, notePlace, noteImage, noteMarks, readDoc, kindOf, saveToDownloads,
+    sourceOf, identifyFrom, notePlace, noteImage, noteMarks, readDoc, kindOf, saveToDownloads, isText: plain.isText, plainKindOf: plain.plainKindOf,
     fetchLink, saveLink, MAX_BYTES, speed: () => memory.speed,
     memo: (key) => memoOf(remembered(key)),
   },

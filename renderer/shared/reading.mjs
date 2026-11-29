@@ -51,3 +51,23 @@ export function kindOf(bytes) {
   if (head.startsWith('PK\x03\x04') && head.includes('application/epub+zip')) return 'epub';
   return null;
 }
+
+// Markdown and plain text have no signature: they are known by their name,
+// and read as Markdown or as plain text.
+export const TEXT_KINDS = {
+  md: 'markdown', markdown: 'markdown', mdown: 'markdown', mkd: 'markdown', mkdn: 'markdown',
+  txt: 'text', text: 'text',
+};
+
+// Every file the reader opens, by its name.
+export const READABLE_EXTENSIONS = ['pdf', 'epub', ...Object.keys(TEXT_KINDS)];
+export const READABLE = new RegExp(`\\.(${READABLE_EXTENSIONS.join('|')})$`, 'i');
+
+// 'markdown', 'text', or null.
+export function textKindOf(name) {
+  const m = /\.([a-z]+)$/i.exec(String(name || ''));
+  return m && Object.hasOwn(TEXT_KINDS, m[1].toLowerCase()) ? TEXT_KINDS[m[1].toLowerCase()] : null;
+}
+
+// A document's name as a title: without the extension that says what it is.
+export const withoutExt = (name) => String(name || '').replace(READABLE, '');

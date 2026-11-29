@@ -9,7 +9,7 @@ import * as pdfjsLib from '/node_modules/pdfjs-dist/build/pdf.mjs';
 import { createDarkener, darkenFilter, tameFilter, LOOKS, DEFAULT_LOOK } from './dark.js';
 import { openBook } from './book.js';
 import { tidyTitle } from './titles.js';
-import { hostOf } from '../shared/reading.mjs';
+import { hostOf, withoutExt } from '../shared/reading.mjs';
 import { pdfText, bookText } from './doctext.js';
 import { createMenu } from './popover.js';
 import { createMarks } from './marks.js';
@@ -335,7 +335,7 @@ const pageLine = document.createElement('span');
 pageLine.className = 'page-line';
 el.title.after(pageLine);
 function showPageLine() {
-  if (book && book.web) {
+  if (book && book.timed) {
     pageLine.textContent = timeLeft();
     el.count.textContent = timeLeft();
   } else if (book) pageLine.textContent = `ch. ${book.current()} / ${book.chapters}`;
@@ -368,7 +368,7 @@ el.container.addEventListener('scroll', () => {
     showPageLine();
     markContents();
     clearTimeout(placeTimer);
-    placeTimer = setTimeout(() => api.savePlace({ place: book.place(), page: book.web ? null : book.current(), part: through(), unit: 'ch.', section: sectionNow() }), 600);
+    placeTimer = setTimeout(() => api.savePlace({ place: book.place(), page: book.timed ? null : book.current(), part: through(), unit: 'ch.', section: sectionNow() }), 600);
   }
 }, { passive: true });
 
@@ -413,17 +413,20 @@ async function openEpub(incoming) {
     el.file.textContent = book.author || incoming.name;
     document.title = book.title;
   }
-  if (book.web) {
-    // Where it is from and who wrote it; how long is left where pages would be.
+  if (book.timed) {
+    // How long is left where pages would be.
     document.body.classList.add('article-mode');
+    articleWords = book.sections.map((x) => x.textContent).join(' ').split(/\s+/).filter(Boolean).length;
+  }
+  if (book.web) {
+    // Where it is from and who wrote it.
     const site = book.web.site || hostOf(book.web.source);
     el.file.textContent = [site, book.author && book.author.toLowerCase() !== site.toLowerCase() ? book.author : ''].filter(Boolean).join(' · ');
-    articleWords = book.sections.map((x) => x.textContent).join(' ').split(/\s+/).filter(Boolean).length;
-  } else {
+  } else if (!book.timed) {
     el.count.textContent = `of ${book.chapters}`;
     el.page.setAttribute('aria-label', 'Chapter');
   }
-  const memo = await api.identify({ id: `epub:${book.id}`, title: book.title || el.title.textContent, author: book.author || (book.web ? book.web.site : ''), pages: book.web ? null : book.chapters });
+  const memo = await api.identify({ id: `epub:${book.id}`, title: book.title || el.title.textContent, author: book.author || (book.web ? book.web.site : ''), pages: book.timed ? null : book.chapters });
   images = memo.images || {};
   place = memo.place;
   book.rejudge();
@@ -446,7 +449,7 @@ async function openEpub(incoming) {
 api.onDocument(async (incoming) => {
   // The window's own title, in the Window menu and Mission Control, is the
   // document's: its file name until it says what it is called.
-  el.title.textContent = incoming.name.replace(/\.(pdf|epub)$/i, '');
+  el.title.textContent = withoutExt(incoming.name);
   document.title = el.title.textContent;
   setInk(incoming.ink);
   nightOutside = incoming.night.on;
@@ -681,7 +684,7 @@ function hideSay() {
 // The live bubble: page and percentage, updated as you scroll.
 const where = { page: document.createElement('b'), rest: document.createElement('span') };
 function showWhere() {
-  if (book && book.web) {
+  if (book && book.timed) {
     where.page.textContent = `${Math.round(through() * 100)}% through`;
     where.rest.textContent = ` · ${timeLeft()}`;
     return;
@@ -712,7 +715,7 @@ function greet() {
     el.container.scrollTop = 0;
     el.say.hidden = true;
   });
-  const there = book && book.web ? `${Math.round(through() * 100)}% through` : `${book ? 'chapter' : 'page'} ${at}`;
+  const there = book && book.timed ? `${Math.round(through() * 100)}% through` : `${book ? 'chapter' : 'page'} ${at}`;
   say(['Back where you were: ', bold(there), top], 6000);
 }
 el.pip.addEventListener('click', () => {

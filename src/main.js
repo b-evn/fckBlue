@@ -193,11 +193,11 @@ const CLI_FLAGS = ['mode', 'intensity', 'brightness', 'schedule', 'read'];
 // startup is clobbered when store.load() replaces the config wholesale.
 let cliBuffer = null;
 let booted = false;
-// PDFs and books asked for before the app was ready, by "Open with" or a launch argument.
+// Documents asked for before the app was ready, by "Open with" or a launch argument.
 const pendingPdfs = [];
 
 function pdfArgs(argv) {
-  return argv.filter((a) => typeof a === 'string' && !a.startsWith('--') && /\.(pdf|epub)$/i.test(a));
+  return argv.filter((a) => typeof a === 'string' && !a.startsWith('--') && reader.READABLE.test(a));
 }
 
 
@@ -657,7 +657,7 @@ function buildTrayMenu() {
       click: (item) => setSchedule({ enabled: item.checked }),
     },
     ...recentItems(),
-    { label: 'Read a PDF or book…', click: () => reader.chooseAndOpen() },
+    { label: 'Read a document…', click: () => reader.chooseAndOpen() },
     { label: 'Open fckBlue', click: () => toggleWindow() },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
@@ -738,7 +738,7 @@ function createTray() {
     popup = trayPopup.create({ getState: popupState, act: popupAct });
     tray.on('right-click', (_event, bounds) => popup.open(bounds && bounds.width ? bounds : tray.getBounds()));
   }
-  // A PDF dropped on Pip in the menu bar opens in the reader.
+  // A document dropped on Pip in the menu bar opens in the reader.
   if (MAC) tray.on('drop-files', (_event, files) => files.forEach(reader.openAny));
   // And a link: a PDF, a book, or a web page read for its article.
   if (MAC) tray.on('drop-text', (_event, text) => {
