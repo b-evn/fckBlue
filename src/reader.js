@@ -17,6 +17,7 @@ const voice = require('./voice');
 const article = require('./article');
 const { isHtml, hashOf, cleanUrl } = require('./article-epub');
 const plain = require('./plain-epub');
+const { createDictionary } = require('./dictionary');
 
 const SCHEME = 'fckblue';
 const ROOT = path.join(__dirname, '..');
@@ -721,6 +722,10 @@ function registerIpc() {
   ipcMain.handle('speech:available', () => voice.installed());
   ipcMain.on('speech:warm', (_event, start) => voice.warm(start === true));
   ipcMain.handle('reader:screen-off', () => voice.screenOff());
+  // Ask the page: a word's meanings, from the dictionary on this PC, which is
+  // fetched once, when first asked for.
+  ipcMain.handle('reader:define', (_event, word) => define(word));
+  ipcMain.handle('reader:get-dictionary', () => getDictionary());
   ipcMain.on('reader:search', (_event, text) => {
     if (typeof text === 'string' && text.trim()) shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(text.trim().slice(0, 300))}`);
   });
@@ -839,8 +844,16 @@ function identifyFrom(entry, info) {
   return memoOf(identify(entry, info));
 }
 
+// --- the dictionary ------------------------------------------------------------------
+
+let dictionary = null;
+const define = (word) => (typeof word === 'string' && word.length <= 80 ? dictionary.define(word) : { ...dictionary.status(), entries: [] });
+const getDictionary = () => dictionary.install().catch((err) => ({ ...dictionary.status(), error: err.message }));
+
 function init(hooks) {
   getNight = hooks.getNight;
+  dictionary = createDictionary({ dir: path.join(app.getPath('userData'), 'dictionary'), fetch: (url) => net.fetch(url, { credentials: 'omit' }) });
+  dictionary.onChange((status) => sendAll('reader:dictionary', status));
   voice.init({ logPath: path.join(app.getPath('userData'), 'omnivoice.log') });
   if (hooks.onRecents) onRecents = hooks.onRecents;
   serveScheme();
@@ -861,7 +874,7 @@ module.exports = {
   setNight: (night) => sendAll('reader:night', night),
   web: {
     sourceOf, identifyFrom, notePlace, noteImage, noteMarks, readDoc, kindOf, saveToDownloads, isText: plain.isText, plainKindOf: plain.plainKindOf,
-    fetchLink, saveLink, MAX_BYTES, speed: () => memory.speed,
+    fetchLink, saveLink, MAX_BYTES, speed: () => memory.speed, define, getDictionary,
     memo: (key) => memoOf(remembered(key)),
   },
 };

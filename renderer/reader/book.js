@@ -44,7 +44,7 @@ function resolve(fromFile, href) {
 
 const IMAGE_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml' };
 
-export async function openBook({ token, files = null, container, overrideFor }) {
+export async function openBook({ token, files = null, container, overrideFor, onNote = null }) {
   const base = `/book/${token}/`;
   const decoder = new TextDecoder();
   const load = async (p) => {
@@ -180,7 +180,10 @@ export async function openBook({ token, files = null, container, overrideFor }) 
           el.dataset.target = `${index}|${target.frag}`;
         }
       }
-      if (child.getAttributeNS(OPS, 'type') === 'footnote' || child.getAttribute('epub:type') === 'footnote') el.className = 'footnote';
+      // What the book says is a note, and what points to one.
+      const type = `${child.getAttributeNS(OPS, 'type') || ''} ${child.getAttribute('epub:type') || ''} ${child.getAttribute('role') || ''}`;
+      if (/\b(?:doc-)?(?:foot|end|rear)?note\b/.test(type) && !/noteref/.test(type)) el.className = 'footnote';
+      if (/noteref/.test(type)) el.dataset.noteref = '';
       clean(child, chapter, file, el);
       out.append(el);
     }
@@ -219,9 +222,39 @@ export async function openBook({ token, files = null, container, overrideFor }) 
     else if (a.dataset.target) {
       const [index, frag] = a.dataset.target.split('|');
       const i = Number(index);
-      scrollTo((frag && document.getElementById(`c${i}-${frag}`)) || sections[i]);
+      const target = frag && document.getElementById(`c${i}-${frag}`);
+      const go = () => scrollTo(target || sections[i]);
+      if (target && onNote && isNoteLink(a, target)) onNote(a, noteOf(target), go);
+      else go();
     }
   });
+
+  // A link to a note: one the book calls so, one into a note, or a small number
+  // or mark raised in the line.
+  function isNoteLink(a, target) {
+    if (a.dataset.noteref !== undefined || target.closest('.footnote')) return true;
+    const label = a.textContent.replace(/\s+/g, '').trim();
+    return label.length > 0 && label.length <= 4 && /^[[(]?(?:\d+|[*†‡§¶]+|[a-z])[\])]?$/i.test(label) && !!(a.closest('sup') || /^[[(]?\d+[\])]?$/.test(label));
+  }
+
+  // The note itself, to show beside its mark: its block, without the link back.
+  function noteOf(target) {
+    const block = target.textContent.trim().length > 2 && target.matches('aside, li, p, dd, div, section, .footnote')
+      ? target : target.closest('aside, li, p, dd, .footnote, div') || target;
+    const copy = block.cloneNode(true);
+    copy.removeAttribute('id');
+    for (const el of copy.querySelectorAll('[id]')) el.removeAttribute('id');
+    for (const back of copy.querySelectorAll('a')) {
+      if (back.textContent.replace(/\s+/g, '').length <= 4) back.remove();
+      else back.replaceWith(...back.childNodes);
+    }
+    for (const img of copy.querySelectorAll('img, .page-listen, .mark-layer')) img.remove();
+    const out = document.createElement('div');
+    out.className = 'ask-note-text';
+    out.append(...copy.childNodes);
+    if (out.textContent.length > 1400) out.textContent = `${out.textContent.slice(0, 1400).trim()}…`;
+    return out;
+  }
 
   // --- contents -------------------------------------------------------------------------
 
@@ -328,6 +361,15 @@ export async function openBook({ token, files = null, container, overrideFor }) 
     return lastAbove(units) + 1;
   }
 
+  // The chapter a node is in, counted as the bar counts them.
+  function chapterAt(node) {
+    let found = 0;
+    units.forEach((el, i) => {
+      if (el === node || el.contains(node) || el.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) found = i;
+    });
+    return found + 1;
+  }
+
   // The contents entry you are in, any level, for the sheet's mark.
   function currentEntry() {
     return toc.length ? lastAbove(toc.map((item) => item.el)) : -1;
@@ -428,6 +470,7 @@ export async function openBook({ token, files = null, container, overrideFor }) 
     article,
     scrollTo,
     current,
+    chapterAt,
     currentEntry,
     goTo,
     place,

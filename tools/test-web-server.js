@@ -147,6 +147,11 @@ app.whenReady().then(async () => {
     check(known.status === 200 && Array.isArray(known.json.marks) && reader.shelf().find((f) => f.key === saved.json.key).at === at, 'with what is known of it, without counting as a read');
     fixture.close();
 
+    // Ask the page on the phone: the PC's dictionary, or the offer of it.
+    const defined = await request({ path: '/api/define?w=chaise', headers: as });
+    check(defined.status === 200 && defined.json.state === 'missing' && Array.isArray(defined.json.entries) && defined.json.size > 1000000, 'the phone asks the PC what a word means, and hears there is no dictionary yet');
+    check((await request({ path: '/api/define?w=chaise' })).status === 401, 'only a paired phone may ask');
+
     // The private door: fckBlue's own certificate, for its own name only. The
     // handshake is checked with openssl: Electron's own TLS (BoringSSL) cannot
     // check name constraints on addresses, which phones' browsers do.

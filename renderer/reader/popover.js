@@ -31,7 +31,9 @@ export function createMenu() {
   }
   if (window.visualViewport) window.visualViewport.addEventListener('resize', lift);
 
+  let lastRect = null;
   function place(rect) {
+    lastRect = rect;
     box.hidden = false;
     box.classList.toggle('docked', docked());
     if (docked()) {
@@ -59,6 +61,11 @@ export function createMenu() {
     box.replaceChildren();
     forSelection = !!opts.selection;
     for (const item of items) {
+      // An answer from Ask the page, made elsewhere.
+      if (item.card) {
+        box.append(item.card);
+        continue;
+      }
       if (item.note) {
         const note = document.createElement('p');
         note.className = 'menu-note';
@@ -152,6 +159,8 @@ export function createMenu() {
     open,
     editNote,
     close,
+    // Where content arrived after opening, the menu finds its place again.
+    refit() { if (!box.hidden && lastRect) place(lastRect); },
     get isOpen() { return !box.hidden; },
     get editing() { return !box.hidden && !!box.querySelector('textarea'); },
     get forSelection() { return forSelection; },

@@ -23,6 +23,13 @@ contextBridge.exposeInMainWorld('reader', {
   openLink: (url) => ipcRenderer.send('reader:open-path', url),
   setMarks: (marks) => ipcRenderer.send('reader:marks', marks),
   search: (text) => ipcRenderer.send('reader:search', text),
+  // Ask the page: a word's meanings, and the dictionary fetched once, with its progress.
+  define: (word) => ipcRenderer.invoke('reader:define', word),
+  getDictionary: (onProgress) => {
+    const listener = (_e, status) => { if (onProgress) onProgress(status); };
+    ipcRenderer.on('reader:dictionary', listener);
+    return ipcRenderer.invoke('reader:get-dictionary').finally(() => ipcRenderer.removeListener('reader:dictionary', listener));
+  },
   screenOff: () => ipcRenderer.invoke('reader:screen-off'),
   // A night PDF: More asks for one, and the finished bytes go to a file.
   onExport: (handler) => ipcRenderer.on('reader:export', () => handler()),

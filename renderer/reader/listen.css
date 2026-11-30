@@ -67,6 +67,27 @@ body.night ::highlight(fck-speaking) { background-color: rgba(236, 116, 88, 0.26
 .menu-item .icon { color: var(--muted); }
 .menu-item span { flex: 1; }
 .menu-item small { color: var(--faint); font-size: 11px; }
+/* Ask the page: a word's meanings, a name's first and last sentences, a note. */
+.menu:has(.ask) { max-width: 320px; }
+.ask { margin: 2px 2px 6px; padding: 8px 8px 10px; border-bottom: 1px solid var(--line); }
+.ask p { margin: 0; }
+.ask-kind { font: 650 10px/1 var(--font-display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); margin-bottom: 6px !important; }
+.ask-word { font: 500 19px/1.15 "Fraunces", Georgia, serif; color: var(--ink); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.ask-pos { margin-top: 6px !important; font: italic 400 13.5px/1.2 "Newsreader", Georgia, serif; color: var(--muted); }
+.ask-senses { margin: 4px 0 0; padding-left: 18px; font: 400 14.5px/1.4 "Newsreader", Georgia, serif; color: var(--text); }
+.ask-senses li + li { margin-top: 5px; }
+.ask-senses li::marker { color: var(--faint); font: 500 11px var(--font-ui); }
+.ask-eg { display: block; color: var(--muted); font-style: italic; }
+.ask-def { margin-top: 6px !important; font: 400 14.5px/1.42 "Newsreader", Georgia, serif; color: var(--text); }
+.ask-wait { color: var(--faint); }
+.ask-seen { margin-top: 9px; }
+.ask-seen small { display: block; color: var(--faint); font-size: 11px; margin-bottom: 2px; }
+.ask-seen q { display: block; font: italic 400 14.5px/1.42 "Newsreader", Georgia, serif; color: var(--text); quotes: "\201C" "\201D"; }
+.ask-from { margin-top: 9px !important; color: var(--faint); font-size: 11px; }
+.ask-get { margin-top: 10px; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--text); color: var(--window); font: 600 12px var(--font-ui); cursor: pointer; }
+.ask-get:disabled { opacity: 0.7; cursor: default; }
+.ask-note-text { font: 400 14.5px/1.45 "Newsreader", Georgia, serif; color: var(--text); max-height: 220px; overflow: auto; }
+.ask-note-text p { margin: 0 0 0.5em; }
 .menu-note { margin: 2px 4px 8px; padding: 8px 10px; border-radius: 8px; background: var(--raised); color: var(--text); white-space: pre-wrap; line-height: 1.45; max-height: 160px; overflow: auto; }
 .menu-textarea {
   display: block; width: 252px; margin: 0; padding: 8px 10px; resize: vertical;

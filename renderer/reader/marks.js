@@ -193,8 +193,10 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
   // The menu for a selection.
   function openFor(spans, rect) {
     const quote = selectionText(spans);
-    const where = text.label(spans[0].b);
+    const where = text.label(spans[0].b, spans[0].s);
+    const card = actions.ask ? actions.ask(spans, quote) : null;
     menu.open(rect, { selection: true }, [
+      ...(card ? [{ card }] : []),
       { row: [
         // Lit where the whole selection already has it: choosing it again takes it off.
         ...['coral', 'amber', 'wine'].map((kind) => ({ swatch: kind, on: coveredAll(kind, spans), title: coveredAll(kind, spans) ? `Remove ${KINDS[kind].label.toLowerCase()}` : `Highlight ${KINDS[kind].label.toLowerCase()}`, run: () => { apply(kind, spans, quoteOf); clear(); } })),
@@ -241,7 +243,7 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
         { icon: 'i-listen', label: 'Read from here', run: () => actions.readFrom(span) },
       ] : []),
       { icon: 'i-copy', label: 'Copy', run: () => copy(quote) },
-      { icon: 'i-quote', label: 'Copy with page', hint: text.label(m.b), run: () => copy(`“${quote}” (${actions.title()}, ${text.label(m.b)})`) },
+      { icon: 'i-quote', label: 'Copy with page', hint: text.label(m.b, m.s), run: () => copy(`“${quote}” (${actions.title()}, ${text.label(m.b, m.s)})`) },
       { icon: 'i-erase', label: 'Remove', run: () => remove(m.id) },
     ]);
   }

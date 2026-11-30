@@ -394,6 +394,10 @@ async function api(req, res, url) {
 
   if (route === '/shelf') return send(res, 200, { shelf: hooks.shelf() });
 
+  // Ask the page on the phone: the PC's dictionary, and getting it the first time.
+  if (route === '/define') return send(res, 200, await reader.define(url.searchParams.get('w') || ''));
+  if (route === '/dictionary' && req.method === 'POST') return send(res, 200, await reader.getDictionary());
+
   if (route === '/doc') {
     const key = url.searchParams.get('key') || '';
     const src = reader.sourceOf(key);

@@ -3,7 +3,7 @@
 // drawn (if it is), where a point on screen is in the text, and how to bring a
 // place into view.
 
-import { pdfParagraphs, pdfEdges, bookParagraphs, paragraphSentences, offsetOf, blockLength } from './text.js';
+import { pdfParagraphs, pdfEdges, bookParagraphs, paragraphSentences, offsetOf, blockLength, rangeFor } from './text.js';
 import { speakerNames } from './speech-text.js';
 
 const TEXT_OPTIONS = { disableNormalization: true };
@@ -144,7 +144,12 @@ export function bookText({ book, container }) {
     kind: 'book',
     first: 0,
     last: sections.length - 1,
-    label: (i) => `ch. ${i + 1}`,
+    // The chapter as the bar counts it, where the place in the file is known:
+    // one file can hold many chapters.
+    label: (i, o) => {
+      const r = o !== undefined && sections[i] ? rangeFor(sections[i], o, o + 1) : null;
+      return `ch. ${r ? book.chapterAt(r.startContainer) : i + 1}`;
+    },
     paras,
     known,
     root: (i) => sections[i] || null,

@@ -79,6 +79,14 @@ A `.md` or `.txt` file opens in the reader's own type, like a book.
 - A Project Gutenberg file opens at the start of the book, with its title and author, and a `.txt` link opens like a local file.
 - An edited file keeps your place and marks.
 
+### Ask the page
+
+Double-click a word, or hold it on a phone, and the answer sits on top of the menu.
+
+- **A word** gets its meanings from a dictionary on your PC, [WordNet](https://wordnet.princeton.edu), fetched once (10 MB) the first time you ask.
+- **A name** gets the sentence where you first met it and the last one before here, taken only from pages you have read, so nothing is spoiled.
+- **A note mark** in a book opens its note where it is, instead of jumping to the back.
+
 ## Listening
 
 <picture>

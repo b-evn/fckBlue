@@ -167,6 +167,24 @@ window.reader = {
     change({ marks, marksAt: at });
     enqueue({ t: 'marks', key, marks, at });
   },
+  // Ask the page: the dictionary lives on the PC.
+  async define(word) {
+    try {
+      return await call(`/api/define?w=${encodeURIComponent(word)}`);
+    } catch (err) {
+      return { state: 'offline', entries: [] };
+    }
+  },
+  async getDictionary(onProgress) {
+    const done = call('/api/dictionary', { method: 'POST', wait: 180000 }).catch((err) => ({ state: 'missing', error: err.message }));
+    let finished = false;
+    done.finally(() => { finished = true; });
+    while (!finished) {
+      await new Promise((r) => setTimeout(r, 700));
+      if (!finished && onProgress) onProgress(await this.define('').catch(() => ({ got: 0, size: 1 })));
+    }
+    return done;
+  },
   search(text) {
     window.open(`https://www.google.com/search?q=${encodeURIComponent(text.trim().slice(0, 300))}`, '_blank', 'noopener');
   },

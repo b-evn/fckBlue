@@ -61,8 +61,8 @@ export function createListening({ api, speech, container, el, notice, isNight, e
 
   function showWhere() {
     if (!spoken || !text) return;
-    if (speaker.state === 'playing') status.textContent = text.label(spoken.b);
-    else if (speaker.state === 'paused') status.textContent = `Paused · ${text.label(spoken.b)}`;
+    if (speaker.state === 'playing') status.textContent = text.label(spoken.b, spoken.s);
+    else if (speaker.state === 'paused') status.textContent = `Paused · ${text.label(spoken.b, spoken.s)}`;
   }
 
   // --- the sentence heard, lit -------------------------------------------------------

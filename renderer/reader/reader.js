@@ -17,6 +17,7 @@ import { createListening } from './listen.js';
 import { createSheet, h, icon } from './sheet.js';
 import { nightPdf } from './nightpdf.js';
 import { createTextView, textPlace } from './textview.js';
+import { createAsk } from './ask.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 const { EventBus, PDFViewer, PDFLinkService, PDFFindController, LinkTarget } = await import('/node_modules/pdfjs-dist/web/pdf_viewer.mjs');
@@ -170,6 +171,9 @@ const pageNow = () => (textMode && textView ? textView.current() : viewer.curren
 // --- marks and listening ------------------------------------------------------------
 
 const menu = createMenu();
+// The text marks work on, for Ask the page to look back through.
+let currentText = null;
+const ask = createAsk({ api, getText: () => currentText, refit: () => menu.refit() });
 const listening = createListening({ api, speech: window.speech, container: el.container, el, notice: (t, ms) => showNotice(t, ms), isNight, enabled: !WEB });
 const sheet = createSheet();
 const marks = createMarks({
@@ -186,6 +190,7 @@ const marks = createMarks({
       find('');
     },
     title: () => el.title.textContent,
+    ask: (spans, quote) => ask.cardFor(spans, quote),
     // A phone has no voice of fckBlue's.
     canListen: !WEB,
   },
@@ -271,6 +276,7 @@ async function setView(view, at = null) {
       listening.redrawn(n);
     });
     marks.use(textView.text);
+    currentText = textView.text;
     listening.use(textView.text);
     whereNow = () => textView.current();
     el.zoomValue.textContent = `${Math.round(textView.size() * 100)}%`;
@@ -284,6 +290,7 @@ async function setView(view, at = null) {
     document.body.classList.remove('text-mode');
     showViews();
     marks.use(pdfApi);
+    currentText = pdfApi;
     listening.use(pdfApi);
     whereNow = () => viewer.currentPageNumber;
     viewer.update();
@@ -402,7 +409,14 @@ let book = null;
 async function openEpub(incoming) {
   document.body.classList.add('book-mode');
   try {
-    book = await openBook({ token: incoming.book, files: incoming.files, container: el.container, overrideFor: (id) => images[id] || null });
+    book = await openBook({
+      token: incoming.book, files: incoming.files, container: el.container, overrideFor: (id) => images[id] || null,
+      // A note mark opens its note beside it; the note itself is a step away.
+      onNote: (link, content, go) => menu.open(link.getBoundingClientRect(), {}, [
+        { card: ask.noteCard(content) },
+        { icon: 'i-next', label: 'Go to the note', run: go },
+      ]),
+    });
   } catch (err) {
     el.opening.classList.add('done');
     showNotice(`This book cannot be read: ${err.message}`, 0);
@@ -438,6 +452,7 @@ async function openEpub(incoming) {
   setContents(book.contents);
   const text = bookText({ book, container: el.container });
   marks.load(memo.marks, text);
+  currentText = text;
   listening.attach(text, { speed: memo.speed });
   el.opening.classList.add('done');
   showPageLine();
@@ -510,6 +525,7 @@ api.onDocument(async (incoming) => {
   // The text view's running head: the document's own title, when it is a real one.
   runningHead = named && !/^project \d+$|ebook cover|canva|^document\d*$/i.test(title) ? title : '';
   marks.load(memo.marks, text);
+  currentText = text;
   listening.attach(text, { speed: memo.speed });
   showViews();
   showPageLine();
