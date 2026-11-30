@@ -272,6 +272,47 @@ body.text-mode.night { --tv-paper: var(--paper); --tv-ink: var(--ink); }
 .book table { width: 100%; }
 .book th { font-variant: small-caps; letter-spacing: 0.035em; font-weight: 500; text-align: left; }
 
+/* --- books set as books --------------------------------------------------------------------- */
+/* Paragraphs run on with an indent. A chapter opens with room above it and a
+   quiet title; a numbered one is a small word over a large, light number (its
+   own text stays, unseen, for marks and the voice). Then a drop cap and the
+   first line in small capitals. A scene break is three spaced points. */
+.book p { font-variant-numeric: oldstyle-nums; }
+.book.bookish p { margin: 0; }
+.book.bookish p + p { text-indent: 1.5em; }
+.book.bookish .chapter + .chapter { border-top: 0; margin-top: 0; padding-top: 4.5em; }
+.book .opens { margin: 1.2em 0 1.3em; font-size: 1.72em; font-weight: 400; line-height: 1.14; }
+.book .opens[data-caps] { font-size: 1.4em; font-variant: small-caps; text-transform: lowercase; letter-spacing: 0.07em; }
+.book .opens.numbered { margin: 1em 0 1.7em; font-size: 0; line-height: 0; color: transparent; }
+.book .opens.numbered::before, .book .opens.numbered::after { display: block; color: color-mix(in srgb, var(--book-ink) 46%, var(--book-paper)); }
+.book .opens.numbered::before {
+  content: attr(data-kick);
+  font: 600 calc(var(--book-size) * 0.56)/1 var(--font-ui);
+  letter-spacing: 0.22em; text-transform: uppercase;
+}
+.book .opens.numbered::after {
+  content: attr(data-num);
+  margin-top: 0.14em;
+  font: 200 calc(var(--book-size) * 4.2)/0.9 "Fraunces", Georgia, serif;
+  font-variation-settings: "SOFT" 100, "opsz" 144;
+  letter-spacing: -0.04em;
+  color: color-mix(in srgb, var(--book-ink) 30%, var(--book-paper));
+}
+.book p.first { text-indent: 0; }
+.book p.first::first-letter {
+  float: left;
+  margin: 0.06em 0.09em 0 -0.02em;
+  font: 300 3.4em/0.8 "Fraunces", Georgia, serif;
+  font-variation-settings: "SOFT" 60;
+}
+.book p.first::first-line { font-variant: small-caps; letter-spacing: 0.04em; }
+.book hr { height: auto; margin: 1.5em 0; border: 0; text-align: center; overflow: visible; }
+.book hr::after {
+  content: "\2022\2002\2022\2002\2022";
+  font-size: 0.7em; letter-spacing: 0.3em;
+  color: color-mix(in srgb, var(--book-ink) 46%, var(--book-paper));
+}
+
 /* A phone's bar has little room: the switch tightens. */
 @media (max-width: 640px) {
   :root[data-platform="web"] .views button { height: 28px; padding: 0 7px; font-size: 12px; }

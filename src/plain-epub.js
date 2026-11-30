@@ -49,6 +49,45 @@ const clean = (text) => text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0B\x0C
 const squash = (text) => String(text || '').replace(/\s+/g, ' ').trim();
 const fromName = (file) => withoutExt(path.basename(String(file || ''))) || 'Untitled';
 
+// --- type, not typing ---------------------------------------------------------------------
+
+// What a typewriter made do with, set as a book sets it: curly quotes and
+// apostrophes, dashes for double hyphens, an ellipsis for three full stops.
+const OPENS_AFTER = '\\s([{\\u2014\\u2013/\\-';
+function smarten(text) {
+  return String(text || '')
+    .replace(/(?<!-)---(?!-)/g, '\u2014')
+    .replace(/(?<!-)--(?!-)/g, '\u2014')
+    .replace(/\.\.\./g, '\u2026')
+    .replace(new RegExp(`(^|[${OPENS_AFTER}'\u2018])"`, 'g'), '$1\u201c')
+    .replace(/"/g, '\u201d')
+    // Apostrophes inside words and before a decade: don't, o'clock, '90s.
+    .replace(/(\p{L}|\p{N})'(?=\p{L})/gu, '$1\u2019')
+    .replace(/'(?=\d\ds\b)/g, '\u2019')
+    .replace(new RegExp(`(^|[${OPENS_AFTER}\u201c])'`, 'g'), '$1\u2018')
+    .replace(/'/g, '\u2019');
+}
+
+// Gutenberg's _underscores_ were italics before files could have them.
+const italics = (html) => html.replace(/(^|[\s(\u201c\u2018\u2014[])_([^_<>\n]+?)_(?=$|[\s.,;:!?)\u201d\u2019\u2014\]])/g, '$1<em>$2</em>');
+
+// The same in Markdown's HTML, in its text only: never inside code.
+function smartenHtml(html) {
+  let code = 0;
+  return html.split(/(<[^>]+>)/).map((part) => {
+    if (part.startsWith('<')) {
+      if (/^<(pre|code|kbd|samp)\b/i.test(part)) code++;
+      else if (/^<\/(pre|code|kbd|samp)>/i.test(part)) code = Math.max(0, code - 1);
+      return part;
+    }
+    if (code || !/["'.-]/.test(part)) return part;
+    return smarten(part.replace(/&quot;/g, '"').replace(/&#39;/g, "'"));
+  }).join('');
+}
+
+// A line of nothing but stars, dots or dashes is a break between scenes.
+const isBreak = (rows) => rows.length === 1 && /^[\s*\u00b7\u2022.~=_-]+$/.test(rows[0]) && rows[0].replace(/\s/g, '').length >= 3;
+
 // --- plain text --------------------------------------------------------------------------
 
 const NUMBER = '(?:[0-9]+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|first|second|third|fourth|fifth|last)';
@@ -94,9 +133,13 @@ function textBody(raw) {
   for (const block of blocks) {
     const rows = block.split('\n').map((r) => r.replace(/\s+$/, '')).filter((r) => r.trim());
     if (!rows.length) continue;
+    if (isBreak(rows)) {
+      out.push('<hr/>');
+      continue;
+    }
     if (rows.length === 1 && isHeading(rows[0].trim())) {
       const id = `h-${headings.length + 1}`;
-      const label = squash(rows[0]);
+      const label = smarten(squash(rows[0]));
       headings.push({ id, text: label.slice(0, 160), level: 2 });
       out.push(`<h2 id="${id}">${esc(label)}</h2>`);
       continue;
@@ -104,12 +147,12 @@ function textBody(raw) {
     const indented = rows.length > 1 && rows.every((r) => /^\s/.test(r));
     const short = rows.length > 1 && Math.max(...rows.map((r) => r.trim().length)) < wrap * 0.6;
     if (indented || short) {
-      out.push(`<p>${rows.map((r) => esc(r.trim())).join('<br/>')}</p>`);
+      out.push(`<p>${rows.map((r) => italics(esc(smarten(r.trim())))).join('<br/>')}</p>`);
       continue;
     }
     // Hard-wrapped prose runs on; a word broken at a line's end is joined again.
     const prose = rows.map((r) => r.trim()).reduce((text, row) => (/\p{L}-$/u.test(text) ? text + row : `${text} ${row}`));
-    out.push(`<p>${esc(prose)}</p>`);
+    out.push(`<p>${italics(esc(smarten(prose)))}</p>`);
   }
   return { body: out.join('\n'), headings };
 }
@@ -146,7 +189,7 @@ const attr = (tag, name) => {
 };
 
 function markdownBody(raw) {
-  let html = markdown().parse(raw);
+  let html = smartenHtml(markdown().parse(raw));
   // A task list's boxes, as the marks they are.
   html = html.replace(/<input\b[^>]*type="checkbox"[^>]*>\s*/gi, (tag) => (/\schecked\b/i.test(tag) ? '☑ ' : '☐ '));
   const found = [];
@@ -248,4 +291,4 @@ async function plainBook(bytes, { file, kind = plainKindOf(file) } = {}) {
   });
 }
 
-module.exports = { plainBook, plainKindOf, isText, decodeText, textBody, markdownBody, isHeading, gutenberg, frontMatter, MAX_TEXT };
+module.exports = { plainBook, plainKindOf, isText, decodeText, textBody, markdownBody, isHeading, gutenberg, frontMatter, smarten, MAX_TEXT };

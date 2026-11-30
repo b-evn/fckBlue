@@ -8,7 +8,7 @@ import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
 const { unzipSync, strFromU8 } = require('fflate');
-const { plainBook, plainKindOf, isText, decodeText, textBody, isHeading, gutenberg, frontMatter } = require('../src/plain-epub.js');
+const { plainBook, plainKindOf, isText, decodeText, textBody, markdownBody, isHeading, gutenberg, frontMatter, smarten } = require('../src/plain-epub.js');
 const { READABLE, withoutExt } = require('../renderer/shared/reading.mjs');
 const { png } = require('./fixtures/make-epub.js');
 
@@ -46,6 +46,14 @@ check(set.body.includes('is joi-ned again.'), 'a line ending in a hyphen runs on
 const long = `${'A whole paragraph on one line, as notes apps write them. '.repeat(4)}\n${'And the next one, also on a single line of its own here. '.repeat(4)}`;
 check((textBody(long).body.match(/<p>/g) || []).length === 2, 'unwrapped lines are a paragraph each');
 check(textBody('a < b & c').body === '<p>a &lt; b &amp; c</p>', 'text is escaped, never markup');
+
+// --- set as type -----------------------------------------------------------------------
+check(smarten(`"My dear," said she, 'it's here.'`) === '“My dear,” said she, ‘it’s here.’', 'quotes and apostrophes curl the right way');
+check(smarten("now--or never, in the '90s...") === 'now—or never, in the ’90s…', 'double hyphens are dashes, three stops an ellipsis');
+check(textBody('"_You_ want to tell me," she said.').body === '<p>“<em>You</em> want to tell me,” she said.</p>', 'underscores are italics');
+check(textBody('One scene.\n\n*   *   *   *   *\n\nThe next.').body === '<p>One scene.</p>\n<hr/>\n<p>The next.</p>', 'a line of stars is a break between scenes');
+const typed = markdownBody('He said "hi" -- `a "b" --x`.\n\n```\nx = "q"\n```').body;
+check(typed.includes('He said “hi” — <code>a &quot;b&quot; --x</code>') && typed.includes('x = &quot;q&quot;'), 'Markdown is set the same, its code left as typed');
 
 const pg = 'The Project Gutenberg eBook of A Test\n\nTitle: A Test of Night\n\nAuthor: Ada Lantern\n\n*** START OF THE PROJECT GUTENBERG EBOOK A TEST ***\n\nCHAPTER I.\n\nThe first chapter.\n\nCHAPTER II.\n\nThe second.\n\n*** END OF THE PROJECT GUTENBERG EBOOK A TEST ***\n\nThe licence, at length.';
 const g = gutenberg(pg);

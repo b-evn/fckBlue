@@ -10,6 +10,7 @@
 // it runs. Images keep their place and are judged photo or paper, as in PDFs.
 
 import { imageStats, decide } from './dark.js';
+import { tidyTitle } from './titles.js';
 
 const XHTML = 'http://www.w3.org/1999/xhtml';
 const OPS = 'http://www.idpf.org/2007/ops';
@@ -287,6 +288,41 @@ export async function openBook({ token, files = null, container, overrideFor }) 
   const toc = await contents();
   const chapters = toc.filter((item) => item.level === 0).map((item) => item.el);
   const units = chapters.length > 1 ? chapters : sections;
+
+  // --- set as a book ---------------------------------------------------------------------
+  // A book, rather than an article or a document read through, is set as one:
+  // each chapter opens with room above it and a quiet title (a numbered one as a
+  // small word over a large number), then a drop cap with the first line in small
+  // capitals, and paragraphs run on with an indent instead of a gap. Only classes
+  // and data change: the text, and so every mark's place, stays as it was.
+  const timed = !!webArticle || plainDocument;
+  if (!timed) {
+    article.classList.add('bookish');
+    for (const unit of units) openChapter(unit);
+  }
+
+  function openChapter(start) {
+    const section = start.closest('.chapter');
+    if (!section) return;
+    const after = (el) => el === start || !!(start.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const first = [...section.querySelectorAll('p')].find((p) => after(p) && !p.closest('blockquote, li, table, figure, .footnote')
+      && p.textContent.trim().length > 40 && /^[\p{L}\p{N}"'“‘(]/u.test(p.textContent.trim()));
+    const heading = [...section.querySelectorAll('h1, h2, h3, h4, h5, h6')].find((h) => after(h) && h.textContent.trim()
+      && (!first || first.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_PRECEDING));
+    if (heading) {
+      heading.classList.add('opens');
+      const words = heading.textContent.replace(/\s+/g, ' ').trim();
+      const { title, note } = tidyTitle(words);
+      const letters = words.replace(/[^\p{L}]/gu, '');
+      if (!note && title !== words && /^\S+ \S+$/.test(title) && !heading.querySelector('img')) {
+        const [kick, num] = title.split(' ');
+        heading.classList.add('numbered');
+        heading.dataset.kick = kick;
+        heading.dataset.num = num;
+      } else if (letters.length > 2 && letters === letters.toUpperCase() && letters !== letters.toLowerCase()) heading.dataset.caps = '';
+    }
+    if (first) first.classList.add('first');
+  }
 
   function current() {
     return lastAbove(units) + 1;

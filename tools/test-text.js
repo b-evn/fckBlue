@@ -46,6 +46,9 @@ const look = (win) => win.webContents.executeJavaScript(`(() => ({
   paragraphs: [...document.querySelectorAll('.book p')].map((p) => p.textContent),
   scripts: document.querySelectorAll('.book script').length,
   table: !!document.querySelector('.book table td'),
+  bookish: document.querySelector('.book').classList.contains('bookish'),
+  openers: [...document.querySelectorAll('.book .opens')].map((h) => [h.dataset.kick, h.dataset.num].join(' ')),
+  first: (document.querySelector('.book p.first') || {}).textContent || '',
 }))()`);
 
 const MD = [
@@ -79,6 +82,7 @@ app.whenReady().then(async () => {
   check(seen.timed && /min left|Nearly done/.test(seen.count), `the bar shows the time left, not chapters (${seen.count})`);
   check(seen.contents.join('|') === 'First|Second', `its headings are the contents (${seen.contents.join('|')})`);
   check(seen.images === 1, 'the picture beside it shows');
+  check(!seen.bookish && !seen.openers.length, 'a document read through is not set as a book');
   check(seen.table && seen.scripts === 0 && !(await win.webContents.executeJavaScript('!!window.ran')), 'tables come through; scripts never arrive');
   let entry = reader.shelf().find((f) => f.path === mdFile);
   check(entry && entry.kind === 'text' && entry.title === 'Lamplight', 'it is on the shelf as a text');
@@ -111,6 +115,8 @@ app.whenReady().then(async () => {
   check(seen.headings.join('|') === 'CHAPTER I.|CHAPTER II.', 'its chapter lines are headings');
   check(seen.paragraphs.some((p) => p === 'It was a dark and stormy night; the rain fell in torrents, except at occasional intervals, when it was checked by a violent gust of wind.'), 'wrapped lines read as one paragraph');
   check(!seen.paragraphs.some((p) => /PROJECT GUTENBERG/.test(p)), 'the Gutenberg lines around the book are gone');
+  check(seen.bookish && seen.openers.join('|') === 'Chapter I|Chapter II', `each chapter opens as a numbered chapter (${seen.openers.join('|')})`);
+  check(seen.first.startsWith('It was a dark and stormy night'), 'its first paragraph takes the drop cap');
   win.close();
 
   // --- from a link -------------------------------------------------------------------
