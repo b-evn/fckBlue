@@ -105,6 +105,8 @@ The voice is [OmniVoice](https://github.com/k2-fsa/OmniVoice) on your own GPU, o
 
 Highlight, underline, strike through or add a note. The highlights differ in shape as well as colour, so they stay apart under Red only.
 
+Every line you highlight, underline or annotate, in every document, also goes into your **commonplace book**: one book of your own at the top of the shelf, newest first, with your notes beside the lines. It reads like any other book, on the phone too, and each passage opens its document at that line.
+
 ## On your phone
 
 <picture>

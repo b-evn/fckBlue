@@ -313,6 +313,29 @@ body.text-mode.night { --tv-paper: var(--paper); --tv-ink: var(--ink); }
   color: color-mix(in srgb, var(--book-ink) 46%, var(--book-paper));
 }
 
+/* --- the commonplace book ------------------------------------------------------------------ */
+/* Each passage in the book's type within its quotes, where it came from in small
+   capitals under it (the title leads back to it), your note beside it on a rule. */
+.book.commonplace { --cp-3: color-mix(in srgb, var(--book-ink) 46%, var(--book-paper)); --cp-2: color-mix(in srgb, var(--book-ink) 70%, var(--book-paper)); }
+.book.commonplace .chapter > p:first-of-type { margin-bottom: 1.4em; color: var(--cp-3); font-size: 0.86em; }
+.book.commonplace h2 {
+  display: flex; align-items: center; gap: 1em;
+  margin: 2.6em 0 0.4em;
+  font: 600 calc(var(--book-size) * 0.56)/1 var(--font-ui);
+  letter-spacing: 0.22em; text-transform: uppercase;
+  color: var(--cp-3);
+}
+.book.commonplace h2::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--book-ink) 16%, var(--book-paper)); }
+.book.commonplace blockquote { margin: 1.5em 0 0; padding: 0; border: 0; font-style: normal; color: var(--book-ink); font-size: 1.06em; line-height: 1.55; }
+.book.commonplace blockquote p { margin: 0; }
+.book.commonplace blockquote p::before { content: "\201C"; margin-left: -0.45em; color: var(--cp-3); }
+.book.commonplace blockquote p::after { content: "\201D"; color: var(--cp-3); }
+.book.commonplace blockquote + p { margin: 0.5em 0 0; font-variant: small-caps; letter-spacing: 0.04em; font-size: 0.86em; color: var(--cp-3); }
+.book.commonplace blockquote + p a { color: var(--cp-2); text-decoration: none; }
+.book.commonplace blockquote + p a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.book.commonplace aside { margin: 0.55em 0 0; padding-left: 0.85em; border-left: 2px solid var(--cp-3); font-style: italic; color: var(--cp-2); }
+.book.commonplace aside p { margin: 0; }
+
 /* A phone's bar has little room: the switch tightens. */
 @media (max-width: 640px) {
   :root[data-platform="web"] .views button { height: 28px; padding: 0 7px; font-size: 12px; }

@@ -44,7 +44,7 @@ function resolve(fromFile, href) {
 
 const IMAGE_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml' };
 
-export async function openBook({ token, files = null, container, overrideFor, onNote = null }) {
+export async function openBook({ token, files = null, container, overrideFor, onNote = null, onMark = null }) {
   const base = `/book/${token}/`;
   const decoder = new TextDecoder();
   const load = async (p) => {
@@ -88,6 +88,9 @@ export async function openBook({ token, files = null, container, overrideFor, on
     : null;
   // So does Markdown or a text file without chapters: one running text.
   const plainDocument = text(firstNS(opf, 'type')) === 'document';
+  // And the commonplace book fckBlue keeps from your marks, whose passages lead
+  // back to their places.
+  const commonplace = text(firstNS(opf, 'type')) === 'commonplace';
 
   const manifest = new Map();
   for (const item of allNS(opf, 'item')) {
@@ -107,7 +110,7 @@ export async function openBook({ token, files = null, container, overrideFor, on
   // --- the column ---------------------------------------------------------------------
 
   const article = document.createElement('article');
-  article.className = 'book';
+  article.className = commonplace ? 'book commonplace' : 'book';
   article.style.setProperty('--book-size', `${SIZE_DEFAULT}px`);
   const lang = opf.documentElement.getAttribute('xml:lang') || text(firstNS(opf, 'language'));
   if (lang) article.lang = lang;
@@ -173,6 +176,9 @@ export async function openBook({ token, files = null, container, overrideFor, on
         if (/^(https?|mailto):/i.test(href)) {
           el.href = href;
           el.dataset.external = 'true';
+        } else if (commonplace && href.startsWith('fckblue:mark?')) {
+          el.href = '#';
+          el.dataset.mark = href.slice('fckblue:mark?'.length);
         } else {
           const target = resolve(file, href);
           const index = chapterOf.has(target.path) ? chapterOf.get(target.path) : chapter;
@@ -219,6 +225,10 @@ export async function openBook({ token, files = null, container, overrideFor, on
     if (!a) return;
     event.preventDefault();
     if (a.dataset.external) window.open(a.href, '_blank');
+    else if (a.dataset.mark !== undefined) {
+      const q = new URLSearchParams(a.dataset.mark);
+      if (onMark) onMark({ key: q.get('key'), b: Number(q.get('b')), s: Number(q.get('s')), e: Number(q.get('e')) });
+    }
     else if (a.dataset.target) {
       const [index, frag] = a.dataset.target.split('|');
       const i = Number(index);
@@ -328,7 +338,7 @@ export async function openBook({ token, files = null, container, overrideFor, on
   // small word over a large number), then a drop cap with the first line in small
   // capitals, and paragraphs run on with an indent instead of a gap. Only classes
   // and data change: the text, and so every mark's place, stays as it was.
-  const timed = !!webArticle || plainDocument;
+  const timed = !!webArticle || plainDocument || commonplace;
   if (!timed) {
     article.classList.add('bookish');
     for (const unit of units) openChapter(unit);
@@ -462,7 +472,8 @@ export async function openBook({ token, files = null, container, overrideFor, on
     // A web article: where it came from, and the site's name.
     web: webArticle,
     // Read through as one text, so what is left of it is time, not chapters.
-    timed: !!webArticle || plainDocument,
+    timed: !!webArticle || plainDocument || commonplace,
+    commonplace,
     chapters: units.length,
     contents: toc,
     // The chapters as laid out, for reading aloud and marks.

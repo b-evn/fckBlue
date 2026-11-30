@@ -98,7 +98,7 @@ async function localShelf(base) {
   return items.sort((a, b) => b.at - a.at);
 }
 
-const COVERS = { epub: 'book', article: 'article' };
+const COVERS = { epub: 'book', article: 'article', commonplace: 'commonplace' };
 const coverClass = (kind) => `cover cover-${COVERS[kind] || 'page'}`;
 
 function cover(item) {
@@ -157,7 +157,7 @@ function row(item) {
 }
 
 function renderShelf() {
-  const next = shelf.find((i) => !i.finished && (about && about.online ? true : i.here));
+  const next = shelf.find((i) => !i.finished && i.kind !== 'commonplace' && (about && about.online ? true : i.here));
   $('continue').hidden = $('continue-label').hidden = !next;
   if (next) {
     $('continue').href = `/read?k=${encodeURIComponent(next.key)}`;
@@ -167,7 +167,8 @@ function renderShelf() {
     $('continue-where').textContent = [whereIn(next), whenRead(next.at)].filter(Boolean).join(' · ');
     $('continue-progress').style.width = `${Math.round((next.part || 0) * 100)}%`;
   }
-  const rest = shelf.filter((i) => i !== next);
+  // The commonplace book is yours, not something being read: it heads the list.
+  const rest = shelf.filter((i) => i !== next).sort((a, b) => Number(b.kind === 'commonplace') - Number(a.kind === 'commonplace'));
   $('list').replaceChildren(...waitingLinks.map(waitingRow), ...rest.map(row));
   $('lately-label').hidden = !rest.length && !waitingLinks.length;
   $('empty').hidden = shelf.length + waitingLinks.length > 0;

@@ -18,6 +18,7 @@ import { createSheet, h, icon } from './sheet.js';
 import { nightPdf } from './nightpdf.js';
 import { createTextView, textPlace } from './textview.js';
 import { createAsk } from './ask.js';
+import { rangeFor } from './text.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 const { EventBus, PDFViewer, PDFLinkService, PDFFindController, LinkTarget } = await import('/node_modules/pdfjs-dist/web/pdf_viewer.mjs');
@@ -416,6 +417,8 @@ async function openEpub(incoming) {
         { card: ask.noteCard(content) },
         { icon: 'i-next', label: 'Go to the note', run: go },
       ]),
+      // A passage in the commonplace book: back to its own document.
+      onMark: (target) => (api.openMark ? api.openMark(target) : null),
     });
   } catch (err) {
     el.opening.classList.add('done');
@@ -467,6 +470,7 @@ api.onDocument(async (incoming) => {
   el.title.textContent = withoutExt(incoming.name);
   document.title = el.title.textContent;
   setInk(incoming.ink);
+  pendingGoto = incoming.goto || null;
   nightOutside = incoming.night.on;
   phase = incoming.night.phase;
   renderNight();
@@ -719,7 +723,41 @@ function bold(text) {
   b.textContent = text;
   return b;
 }
+// --- a passage to open at ----------------------------------------------------------------
+
+// From the commonplace book: the document opens at the passage, which is lit for
+// a moment so the eye finds it.
+let pendingGoto = null;
+function goToPassage(g) {
+  const text = currentText;
+  if (!g || !text || !Number.isInteger(g.b) || g.b < text.first || g.b > text.last) return;
+  Promise.resolve(text.paras(g.b)).then((list) => {
+    const p = list.find((q) => q.s <= g.s && g.s < q.e) || list.find((q) => q.s >= g.s) || list[list.length - 1];
+    text.reveal(g.b, p);
+    let tries = 0;
+    const light = () => {
+      const root = text.root(g.b);
+      const range = root && rangeFor(root, g.s, Math.max(g.s + 1, g.e || 0));
+      if (!range) {
+        if (tries++ < 20) setTimeout(light, 150);
+        return;
+      }
+      CSS.highlights.set('fck-find-current', new Highlight(range));
+      setTimeout(() => CSS.highlights.delete('fck-find-current'), 2400);
+    };
+    setTimeout(light, 250);
+  }).catch(() => {});
+}
+if (api.onGoto) api.onGoto((g) => goToPassage(g));
+
 function greet() {
+  // Opened at a passage: there, rather than where you last were.
+  if (pendingGoto) {
+    const g = pendingGoto;
+    pendingGoto = null;
+    goToPassage(g);
+    return;
+  }
   const at = book ? book.current() : pageNow();
   if (!place || (at <= 1 && el.container.scrollTop < 200)) return;
   const top = document.createElement('button');

@@ -64,10 +64,13 @@ async function loadDocument() {
   doc.kind = kindOf(bytes) || doc.kind;
   const ink = localStorage.getItem('fckblue-ink') || about.ink;
   const night = nightAt(about.night);
+  // Opened from the commonplace book at a passage: go=b,s,e.
+  const [b, s, e] = (params.get('go') || '').split(',').map(Number);
+  const goto = Number.isInteger(b) && Number.isInteger(s) ? { b, s, e } : null;
   if (doc.kind === 'epub') {
-    return { name: doc.name || 'Book', kind: 'epub', files: new Map(Object.entries(unzipSync(bytes))), ink, night };
+    return { name: doc.name || 'Book', kind: 'epub', files: new Map(Object.entries(unzipSync(bytes))), ink, night, goto };
   }
-  return { name: doc.name || 'Document', kind: 'pdf', bytes, ink, night };
+  return { name: doc.name || 'Document', kind: 'pdf', bytes, ink, night, goto };
 }
 
 // --- what is remembered -----------------------------------------------------------------
@@ -115,6 +118,7 @@ async function identify(info) {
   const url = new URL(location.href);
   url.searchParams.delete('r');
   url.searchParams.delete('p');
+  url.searchParams.delete('go');
   url.searchParams.set('k', key);
   history.replaceState(null, '', url);
   return { place: known ? known.place || null : null, images: (known && known.images) || {}, marks: (known && known.marks) || [], speed: 1 };
@@ -166,6 +170,10 @@ window.reader = {
     const at = Date.now();
     change({ marks, marksAt: at });
     enqueue({ t: 'marks', key, marks, at });
+  },
+  // The commonplace book: a passage back in its own document, at its place.
+  openMark(target) {
+    location.href = `/read?k=${encodeURIComponent(target.key)}&go=${target.b},${target.s},${target.e}`;
   },
   // Ask the page: the dictionary lives on the PC.
   async define(word) {

@@ -18,6 +18,7 @@ const article = require('./article');
 const { isHtml, hashOf, cleanUrl } = require('./article-epub');
 const plain = require('./plain-epub');
 const { createDictionary } = require('./dictionary');
+const commonplace = require('./commonplace');
 
 const SCHEME = 'fckblue';
 const ROOT = path.join(__dirname, '..');
@@ -161,7 +162,7 @@ function identify(entry, { id, title, author, pages }) {
     ...(old ? { place: old.place, images: old.images, marks: old.marks, marksAt: old.marksAt } : {}),
     title: clip(title, 200),
     author: clip(author, 120),
-    kind: entry.kind,
+    kind: key === commonplace.KEY ? 'commonplace' : entry.kind,
     pages: Number.isInteger(pages) ? pages : null,
     // A fetched copy lives in temp and is gone at quit, so what is kept is the
     // link, fetched again when you come back to it. A copy you have on disk too
@@ -212,18 +213,20 @@ function shelf(count = 40) {
     }));
 }
 
-// The tray's few: the ones not finished come first.
+// The tray's few: the ones not finished come first. The commonplace book is
+// yours rather than something you are reading, so it waits in the Reading tab.
 function recents(count = 3) {
-  const all = shelf();
+  const all = shelf().filter((f) => f.kind !== 'commonplace');
   return [...all.filter((f) => !f.finished), ...all.filter((f) => f.finished)].slice(0, count);
 }
 
 // Back to a remembered document: its file if it is still there, else its link.
-function openRemembered(key) {
+// `goto` is a passage to open at ({ b, s, e }), from the commonplace book.
+function openRemembered(key, { goto = null } = {}) {
   const f = memory.files.find((x) => x.key === key);
   if (!f) return null;
-  if (f.path && fs.existsSync(f.path)) return open(f.path);
-  if (f.source) return openLink(f.source);
+  if (f.path && fs.existsSync(f.path)) return open(f.path, { goto });
+  if (f.source) return openLink(f.source, { goto });
   return null;
 }
 
@@ -234,6 +237,7 @@ function forget(key) {
   memory.files = memory.files.filter((f) => !gone.includes(f));
   saveMemory();
   recentsChanged();
+  if (gone.some((f) => f.marks && f.marks.length)) keepCommonplace();
   return gone;
 }
 
@@ -244,6 +248,46 @@ function restore(entries) {
   memory.files = [...memory.files, ...back].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, MAX_REMEMBERED);
   saveMemory();
   recentsChanged();
+  keepCommonplace();
+}
+
+// --- the commonplace book -------------------------------------------------------------
+
+// Made again a moment after any marks change, kept beside reader.json, and on
+// the shelf while anything is marked.
+let commonplaceFile = null;
+let commonplaceTimer = null;
+function keepCommonplace(now = false) {
+  clearTimeout(commonplaceTimer);
+  const make = () => {
+    if (!commonplaceFile) return;
+    const made = commonplace.build(memory.files);
+    if (!made) {
+      if (memory.files.some((f) => f.key === commonplace.KEY)) {
+        memory.files = memory.files.filter((f) => f.key !== commonplace.KEY);
+        saveMemory();
+        recentsChanged();
+      }
+      fs.rmSync(commonplaceFile, { force: true });
+      return;
+    }
+    try {
+      fs.writeFileSync(commonplaceFile, made.bytes);
+    } catch {
+      return;
+    }
+    const known = memory.files.find((f) => f.key === commonplace.KEY);
+    remember(commonplace.KEY, {
+      title: commonplace.TITLE,
+      author: made.summary,
+      kind: 'commonplace',
+      pages: null,
+      path: commonplaceFile,
+      at: Math.max((known && known.at) || 0, made.newest || 0),
+    });
+  };
+  if (now) make();
+  else commonplaceTimer = setTimeout(make, 1200);
 }
 
 function setInk(ink) {
@@ -418,7 +462,7 @@ function placeWindow() {
 }
 
 // hidden is for the tests: a window that renders but never shows.
-async function open(file, { fetched = false, source = null, hidden = false } = {}) {
+async function open(file, { fetched = false, source = null, hidden = false, goto = null } = {}) {
   let doc;
   try {
     doc = await readDoc(file);
@@ -432,6 +476,7 @@ async function open(file, { fetched = false, source = null, hidden = false } = {
     if (entry.pathKey === pathKey && !entry.win.isDestroyed()) {
       if (entry.win.isMinimized()) entry.win.restore();
       entry.win.focus();
+      if (goto) entry.win.webContents.send('reader:goto', goto);
       return entry.win;
     }
   }
@@ -499,17 +544,18 @@ async function open(file, { fetched = false, source = null, hidden = false } = {
       book,
       ink: memory.ink,
       night: getNight(),
+      goto,
     });
   };
   win.loadURL(`${SCHEME}://app/renderer/reader/reader.html`);
   return win;
 }
 
-async function openLink(link, { hidden = false } = {}) {
+async function openLink(link, { hidden = false, goto = null } = {}) {
   try {
     const file = await fetchLink(link);
-    if (article.isArticleFile(file)) return open(file, { hidden });
-    return open(file, { fetched: true, source: link, hidden });
+    if (article.isArticleFile(file)) return open(file, { hidden, goto });
+    return open(file, { fetched: true, source: link, hidden, goto });
   } catch (err) {
     dialog.showErrorBox('fckBlue cannot open this link', err.message);
     return null;
@@ -650,9 +696,10 @@ function noteMarks(key, marks, at) {
   const when = stamp(at);
   if ((remembered(key).marksAt || 0) > when) return;
   const clean = marks.slice(0, MAX_MARKS).filter(validMark).map((m) => ({
-    id: m.id, b: m.b, s: m.s, e: m.e, kind: m.kind, text: clip(m.text, 400), ...(m.note ? { note: clip(m.note, 2000) } : {}), at: Number(m.at) || Date.now(),
+    id: m.id, b: m.b, s: m.s, e: m.e, kind: m.kind, text: clip(m.text, 1200), ...(m.note ? { note: clip(m.note, 2000) } : {}), at: Number(m.at) || Date.now(),
   }));
   remember(key, { marks: clean, marksAt: when });
+  keepCommonplace();
 }
 
 function registerIpc() {
@@ -745,6 +792,15 @@ function registerIpc() {
     if (action === 'minimize') entry.win.minimize();
     else if (action === 'maximize') entry.win.isMaximized() ? entry.win.unmaximize() : entry.win.maximize();
     else if (action === 'close') entry.win.close();
+  });
+
+  // A passage in the commonplace book, back in its own document at its place.
+  ipcMain.on('reader:open-mark', (_event, { key, b, s, e } = {}) => {
+    if (typeof key !== 'string' || ![b, s].every(Number.isInteger)) return;
+    const goto = { b, s, e: Number.isInteger(e) ? e : s + 1 };
+    Promise.resolve(openRemembered(key, { goto })).then((win) => {
+      if (!win) dialog.showErrorBox('fckBlue cannot open this', 'The document this came from is no longer where it was.');
+    });
   });
 
   ipcMain.on('reader:open-path', (_event, file) => {
@@ -859,7 +915,11 @@ function init(hooks) {
   serveScheme();
   // Kept articles nothing remembers are let go, but only against a memory
   // that was really read: a damaged reader.json must not cost the articles.
-  if (loadMemory()) article.prune(memory.files.map((f) => f.path));
+  commonplaceFile = path.join(app.getPath('userData'), 'Commonplace book.epub');
+  if (loadMemory()) {
+    article.prune(memory.files.map((f) => f.path));
+    keepCommonplace(true);
+  }
   sweepTemp();
   registerIpc();
 }

@@ -140,8 +140,12 @@ body:not(.night) .lantern { opacity: 0.25; }
 body:not(.night) .cover-article::after { background: #B7AEA4; }
 .cover-article::before { top: 15px; }
 .row .cover-article::before { top: 11px; }
+/* The commonplace book: a quotation mark where the lines would be. */
+.cover-commonplace::before { content: "\201C"; inset: 6px auto auto 8px; height: auto; background: none; box-shadow: none; opacity: 1; color: var(--ink); font: 400 34px/1 "Fraunces", Georgia, serif; }
+.row .cover-commonplace::before { inset: 3px auto auto 6px; height: auto; box-shadow: none; font-size: 26px; }
 body:not(.night) .cover { background: #F2EBE0; }
 body:not(.night) .cover::before { background: #3A332D; box-shadow: 0 7px 0 #8C8278, 0 14px 0 #8C8278, 0 21px 0 #B7AEA4; }
+body:not(.night) .cover-commonplace::before { background: none; box-shadow: none; color: #3A332D; }
 
 .continue {
   display: flex; gap: 14px; padding: 14px;

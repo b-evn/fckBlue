@@ -22,6 +22,9 @@ contextBridge.exposeInMainWorld('reader', {
   openDropped: (file) => ipcRenderer.send('reader:open-path', webUtils.getPathForFile(file)),
   openLink: (url) => ipcRenderer.send('reader:open-path', url),
   setMarks: (marks) => ipcRenderer.send('reader:marks', marks),
+  // The commonplace book: a passage back in its own document, at its place.
+  openMark: (target) => ipcRenderer.send('reader:open-mark', target),
+  onGoto: (handler) => ipcRenderer.on('reader:goto', (_e, goto) => handler(goto)),
   search: (text) => ipcRenderer.send('reader:search', text),
   // Ask the page: a word's meanings, and the dictionary fetched once, with its progress.
   define: (word) => ipcRenderer.invoke('reader:define', word),

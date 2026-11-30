@@ -459,7 +459,7 @@ function renderBrightness() {
 
 // --- reading ----------------------------------------------------------------
 
-const KIND_ICON = { pdf: '#i-page', text: '#i-page', epub: '#i-book', article: '#i-article', link: '#i-fetched' };
+const KIND_ICON = { pdf: '#i-page', text: '#i-page', epub: '#i-book', article: '#i-article', link: '#i-fetched', commonplace: '#i-quote' };
 const iconFor = (item) => KIND_ICON[item.from === 'link' ? 'link' : item.kind] || KIND_ICON.pdf;
 
 const byline = (item) => item.author || item.host;
@@ -514,7 +514,7 @@ function renderReading() {
   }
 
   // The latest one not yet finished is the one to go back to.
-  const next = shelf.find((item) => !item.finished);
+  const next = shelf.find((item) => !item.finished && item.kind !== 'commonplace');
   el.continue.hidden = !next;
   if (next) {
     el.continue.dataset.key = next.key;
@@ -527,7 +527,8 @@ function renderReading() {
   }
 
   // Rebuilt only when something in it changed, so a hovered row stays put.
-  const rest = shelf.filter((item) => item !== next);
+  // The commonplace book is yours, not something being read: it heads the list.
+  const rest = shelf.filter((item) => item !== next).sort((a, b) => Number(b.kind === 'commonplace') - Number(a.kind === 'commonplace'));
   const signature = JSON.stringify(rest) + new Date().toDateString();
   if (signature !== shelfSignature) {
     shelfSignature = signature;
