@@ -86,7 +86,11 @@ function serveScheme() {
 let stateFile = null;
 const INKS = ['ember', 'red', 'amber', 'sepia'];
 const SPEEDS = [0.85, 1, 1.15, 1.3, 1.5];
-let memory = { files: [], ink: 'ember', speed: 1 };
+// How books are laid out: turned as pages, or one column scrolled; books and
+// what is read through (articles, documents) each keep their own.
+const FLOWS = { book: 'pages', running: 'scroll' };
+const flowsOf = (raw) => Object.fromEntries(Object.keys(FLOWS).map((k) => [k, raw && ['pages', 'scroll'].includes(raw[k]) ? raw[k] : FLOWS[k]]));
+let memory = { files: [], ink: 'ember', speed: 1, flows: { ...FLOWS } };
 
 // Whether there was a remembered state to read: articles are only pruned
 // against a memory that was really there.
@@ -98,10 +102,11 @@ function loadMemory() {
       files: Array.isArray(raw.files) ? raw.files.filter((f) => f && typeof f.key === 'string').slice(0, MAX_REMEMBERED) : [],
       ink: INKS.includes(raw.ink) ? raw.ink : 'ember',
       speed: SPEEDS.includes(raw.speed) ? raw.speed : 1,
+      flows: flowsOf(raw.flows),
     };
     return true;
   } catch {
-    memory = { files: [], ink: 'ember', speed: 1 };
+    memory = { files: [], ink: 'ember', speed: 1, flows: { ...FLOWS } };
     return false;
   }
 }
@@ -545,6 +550,7 @@ async function open(file, { fetched = false, source = null, hidden = false, goto
       ink: memory.ink,
       night: getNight(),
       goto,
+      flows: memory.flows,
     });
   };
   win.loadURL(`${SCHEME}://app/renderer/reader/reader.html`);
@@ -779,6 +785,11 @@ function registerIpc() {
 
   // The ink is one choice for every reader, kept across files and launches.
   ipcMain.on('reader:ink', (_event, ink) => setInk(ink));
+  ipcMain.on('reader:flow', (_event, { kind, flow } = {}) => {
+    if (!Object.hasOwn(FLOWS, kind) || !['pages', 'scroll'].includes(flow) || memory.flows[kind] === flow) return;
+    memory.flows = { ...memory.flows, [kind]: flow };
+    saveMemory();
+  });
 
   ipcMain.handle('reader:open-in', async (event) => {
     const entry = entryFor(event);
@@ -830,7 +841,11 @@ function registerIpc() {
     const pick = (what) => () => event.sender.send('reader:pick', what);
     const { view, ink, find } = extra || {};
     const narrow = [
-      ...(view ? [
+      ...(view === 'pages' || view === 'scroll' ? [
+        { label: 'Turn pages', type: 'radio', checked: view === 'pages', click: pick({ view: 'pages' }) },
+        { label: 'Scroll', type: 'radio', checked: view === 'scroll', click: pick({ view: 'scroll' }) },
+        { type: 'separator' },
+      ] : view ? [
         { label: 'Read as pages', type: 'radio', checked: view === 'page', click: pick({ view: 'page' }) },
         { label: 'Read as text', type: 'radio', checked: view === 'text', click: pick({ view: 'text' }) },
         { type: 'separator' },

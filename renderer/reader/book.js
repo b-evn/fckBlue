@@ -11,6 +11,8 @@
 
 import { imageStats, decide } from './dark.js';
 import { tidyTitle } from './titles.js';
+import { createPages } from './pages.js';
+import { rangeFor, offsetOf } from './text.js';
 
 const XHTML = 'http://www.w3.org/1999/xhtml';
 const OPS = 'http://www.idpf.org/2007/ops';
@@ -44,7 +46,7 @@ function resolve(fromFile, href) {
 
 const IMAGE_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml' };
 
-export async function openBook({ token, files = null, container, overrideFor, onNote = null, onMark = null }) {
+export async function openBook({ token, files = null, container, overrideFor, onNote = null, onMark = null, onTurn = () => {}, onLayout = () => {} }) {
   const base = `/book/${token}/`;
   const decoder = new TextDecoder();
   const load = async (p) => {
@@ -315,11 +317,23 @@ export async function openBook({ token, files = null, container, overrideFor, on
 
   // --- where you are ------------------------------------------------------------------------
 
+  // In pages (pages.js) or as one column scrolled; everything below asks which.
+  let pages = null;
+  const paged = () => !!(pages && pages.on);
   const top = (el) => el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
-  const scrollTo = (el) => { container.scrollTop = Math.max(0, top(el) - 24); };
+  const scrollTo = (el) => {
+    if (paged()) pages.show(el);
+    else container.scrollTop = Math.max(0, top(el) - 24);
+  };
   const line = () => container.scrollTop + container.clientHeight * 0.25;
-  // The last of these that starts above a quarter of the way down.
+  // The last of these that starts above a quarter of the way down; in pages,
+  // the last that starts on or before the page showing.
   const lastAbove = (els) => {
+    if (paged()) {
+      let found = 0;
+      els.forEach((el, i) => { if (pages.pageOf(el) <= pages.index) found = i; });
+      return found;
+    }
     const at = line();
     let found = 0;
     els.forEach((el, i) => { if (top(el) <= at) found = i; });
@@ -394,20 +408,80 @@ export async function openBook({ token, files = null, container, overrideFor, on
     scrollTo(units[Math.min(units.length, Math.max(1, n)) - 1]);
   }
 
-  // A place: the chapter and how far into it, so it survives a change of type size.
+  // A place: the file and how far into it, and the character there, so it
+  // survives a change of type size, of window, and between pages and scrolling.
   function place() {
     // The file you are in, which is not the chapter where one file holds several.
     const index = lastAbove(sections);
     const section = sections[index];
-    const into = (container.scrollTop - top(section)) / Math.max(1, section.offsetHeight);
-    return `ch=${index + 1}&f=${Math.max(0, into).toFixed(4)}`;
+    const o = offsetHere(section);
+    const into = paged()
+      ? (o || 0) / Math.max(1, section.textContent.length)
+      : (container.scrollTop - top(section)) / Math.max(1, section.offsetHeight);
+    return `ch=${index + 1}&f=${Math.max(0, into).toFixed(4)}${o !== null ? `&o=${o}` : ''}`;
+  }
+
+  // The character at the start of the page, or a quarter of the way down the column.
+  function offsetHere(section) {
+    const c = container.getBoundingClientRect();
+    const a = article.getBoundingClientRect();
+    const at = paged() ? pages.corner() : { x: a.left + parseFloat(getComputedStyle(article).paddingLeft) + 4, y: c.top + container.clientHeight * 0.25 };
+    let node = null;
+    let offset = 0;
+    if (document.caretPositionFromPoint) {
+      const pos = document.caretPositionFromPoint(at.x, at.y);
+      if (pos) ({ offsetNode: node, offset } = pos);
+    } else if (document.caretRangeFromPoint) {
+      const r = document.caretRangeFromPoint(at.x, at.y);
+      if (r) ({ startContainer: node, startOffset: offset } = r);
+    }
+    if (!node || !section.contains(node)) return null;
+    return offsetOf(section, node, offset);
+  }
+
+  // The first character drawn at or after offset o: not the space between two
+  // paragraphs, nor a numbered chapter's unseen words.
+  function visibleAt(section, o) {
+    const r = rangeFor(section, o, o + 1);
+    if (!r) return null;
+    const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+    let node = r.startContainer;
+    let at = r.startOffset;
+    if (node.nodeType !== Node.TEXT_NODE) {
+      walker.currentNode = node;
+      node = walker.nextNode();
+      at = 0;
+    } else walker.currentNode = node;
+    for (let i = 0; node && i < 400; i++) {
+      const k = node.nodeValue.slice(at).search(/\S/);
+      if (k !== -1) {
+        const q = document.createRange();
+        q.setStart(node, at + k);
+        q.setEnd(node, at + k + 1);
+        if ([...q.getClientRects()].some((x) => x.width && x.height)) return q;
+      }
+      node = walker.nextNode();
+      at = 0;
+    }
+    return r;
   }
 
   function restore(saved) {
-    const m = /^ch=(\d+)&f=([\d.]+)/.exec(saved || '');
+    const m = /^ch=(\d+)&f=([\d.]+)(?:&o=(\d+))?/.exec(saved || '');
     if (!m) return false;
     const section = sections[Math.min(sections.length, Number(m[1])) - 1];
-    container.scrollTop = top(section) + Number(m[2]) * section.offsetHeight;
+    // By the character where it is known; a place from before is a fraction.
+    const o = m[3] !== undefined ? Number(m[3]) : paged() ? Math.round(Number(m[2]) * section.textContent.length) : null;
+    const r = o !== null ? visibleAt(section, o) : null;
+    if (paged()) {
+      if (r) pages.show(r);
+      else pages.show(section);
+      return true;
+    }
+    if (r) {
+      const c = container.getBoundingClientRect();
+      container.scrollTop += r.getBoundingClientRect().top - c.top - container.clientHeight * 0.25;
+    } else container.scrollTop = top(section) + Number(m[2]) * section.offsetHeight;
     return true;
   }
 
@@ -418,6 +492,7 @@ export async function openBook({ token, files = null, container, overrideFor, on
     const keep = place();
     size = Math.min(SIZE_MAX, Math.max(SIZE_MIN, Math.round(next * 2) / 2));
     article.style.setProperty('--book-size', `${size}px`);
+    if (paged()) pages.layout();
     restore(keep);
     return size;
   }
@@ -445,7 +520,9 @@ export async function openBook({ token, files = null, container, overrideFor, on
       }
       // Start from where you are, not from the top of the book.
       const line = container.getBoundingClientRect().top + container.clientHeight * 0.25;
-      at = matches.findIndex((r) => r.getBoundingClientRect().top >= line);
+      at = paged()
+        ? matches.findIndex((r) => pages.pageOfRect(r.getBoundingClientRect()) >= pages.index)
+        : matches.findIndex((r) => r.getBoundingClientRect().top >= line);
       if (at === -1 && matches.length) at = 0;
     } else {
       at = (at + (previous ? -1 : 1) + matches.length) % matches.length;
@@ -453,12 +530,79 @@ export async function openBook({ token, files = null, container, overrideFor, on
     CSS.highlights.set('fck-find', new Highlight(...matches));
     if (at >= 0) {
       CSS.highlights.set('fck-find-current', new Highlight(matches[at]));
-      const r = matches[at].getBoundingClientRect();
-      const c = container.getBoundingClientRect();
-      if (r.top < c.top + 40 || r.bottom > c.bottom - 40) container.scrollTop += r.top - c.top - container.clientHeight / 3;
+      bringIntoView(matches[at]);
     } else CSS.highlights.delete('fck-find-current');
     return { current: at + 1, total: matches.length };
   }
+  // A range in view: on the pages showing, or a third of the way down.
+  function bringIntoView(range) {
+    if (paged()) {
+      pages.show(range);
+      return;
+    }
+    const r = range.getBoundingClientRect();
+    const c = container.getBoundingClientRect();
+    if (r.top < c.top + 40 || r.bottom > c.bottom - 40) container.scrollTop += r.top - c.top - container.clientHeight / 3;
+  }
+
+  // Whether something is where you are reading.
+  function isShowing(el) {
+    const r = el.getBoundingClientRect();
+    if (paged()) return pages.showing(r);
+    return r.bottom > container.getBoundingClientRect().top + 8;
+  }
+
+  // --- pages -------------------------------------------------------------------------------
+
+  // Words in each chapter, counted once, for the minutes it has left.
+  const words = new Map();
+  function wordsIn(i) {
+    if (!words.has(i)) {
+      const r = document.createRange();
+      r.setStartBefore(units[i]);
+      if (units[i + 1]) r.setEndBefore(units[i + 1]);
+      else r.setEndAfter(article.lastChild);
+      words.set(i, r.toString().split(/\s+/).filter(Boolean).length);
+    }
+    return words.get(i);
+  }
+  // The foot of the page: the chapter and its minutes left, or the whole
+  // text's for one read through.
+  function footFor(page) {
+    const unit = (() => { let found = 0; units.forEach((el, i) => { if (pages.pageOf(el) <= page) found = i; }); return found; })();
+    const from = pages.pageOf(units[unit]);
+    const to = units[unit + 1] ? pages.pageOf(units[unit + 1]) : pages.count;
+    const share = Math.max(0, Math.min(1, (to - page - 1) / Math.max(1, to - from)));
+    const minutes = Math.round((timed ? units.reduce((n, _u, i) => n + wordsIn(i), 0) * (1 - pages.through()) : wordsIn(unit) * share) / 230);
+    if (timed) return minutes >= 1 ? `${minutes} min left` : 'Nearly done';
+    const name = units.length > 1 ? `Chapter ${unit + 1}` : '';
+    const left = page >= to - 1 ? 'End of the chapter' : minutes >= 1 ? `${minutes} min left in the chapter` : 'Under a minute left in the chapter';
+    return [name, left].filter(Boolean).join(' · ');
+  }
+  pages = createPages({ container, article, footFor, onTurn, onLayout });
+  // Laid out again, keeping your place: as the window changes, and once fonts and pictures settle.
+  let relayTimer = null;
+  const relay = () => {
+    if (!paged()) return;
+    clearTimeout(relayTimer);
+    relayTimer = setTimeout(() => {
+      const keep = place();
+      pages.layout();
+      restore(keep);
+    }, 120);
+  };
+  new ResizeObserver(relay).observe(container);
+  document.fonts.ready.then(relay);
+  article.addEventListener('load', relay, true);
+
+  function setPaged(on) {
+    if (on === paged()) return;
+    const keep = place();
+    pages.enable(on);
+    restore(keep);
+    onTurn();
+  }
+
   function findClose() {
     matches = [];
     CSS.highlights.delete('fck-find');
@@ -483,6 +627,14 @@ export async function openBook({ token, files = null, container, overrideFor, on
     current,
     chapterAt,
     currentEntry,
+    // Pages or one column.
+    paged,
+    setPaged,
+    turn: (dir) => pages.turn(dir),
+    through: () => (paged() ? pages.through() : null),
+    layerFor: (b) => (paged() ? pages.layerFor(b) : null),
+    bringIntoView,
+    isShowing,
     goTo,
     place,
     restore,

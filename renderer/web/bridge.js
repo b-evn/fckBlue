@@ -67,8 +67,10 @@ async function loadDocument() {
   // Opened from the commonplace book at a passage: go=b,s,e.
   const [b, s, e] = (params.get('go') || '').split(',').map(Number);
   const goto = Number.isInteger(b) && Number.isInteger(s) ? { b, s, e } : null;
+  let flows = null;
+  try { flows = JSON.parse(localStorage.getItem('fckblue-flows') || 'null'); } catch { flows = null; }
   if (doc.kind === 'epub') {
-    return { name: doc.name || 'Book', kind: 'epub', files: new Map(Object.entries(unzipSync(bytes))), ink, night, goto };
+    return { name: doc.name || 'Book', kind: 'epub', files: new Map(Object.entries(unzipSync(bytes))), ink, night, goto, flows };
   }
   return { name: doc.name || 'Document', kind: 'pdf', bytes, ink, night, goto };
 }
@@ -152,6 +154,12 @@ window.reader = {
   },
   onNotice(handler) { handlers.notice = handler; },
   onInk(handler) { handlers.ink = handler; },
+  // Pages or one column, kept on the phone.
+  setFlow(kind, flow) {
+    let flows = {};
+    try { flows = JSON.parse(localStorage.getItem('fckblue-flows') || '{}') || {}; } catch { flows = {}; }
+    localStorage.setItem('fckblue-flows', JSON.stringify({ ...flows, [kind]: flow }));
+  },
   setInk(ink) {
     localStorage.setItem('fckblue-ink', ink);
     enqueue({ t: 'ink', ink });

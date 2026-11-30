@@ -142,6 +142,9 @@ export function bookText({ book, container }) {
   };
   return {
     kind: 'book',
+    // A range brought where you are reading, in pages or scrolled.
+    bringIntoView: (range) => book.bringIntoView(range),
+    paged: () => book.paged(),
     first: 0,
     last: sections.length - 1,
     // The chapter as the bar counts it, where the place in the file is known:
@@ -153,6 +156,8 @@ export function bookText({ book, container }) {
     paras,
     known,
     root: (i) => sections[i] || null,
+    // In pages, marks are drawn over the pages rather than in each chapter.
+    layerFor: (root) => book.layerFor(sections.indexOf(root)),
     names: async () => speakerNames(sections.slice(0, 2).map((s) => s.innerText).join('\n')),
     blockAt(node) {
       const el = node && (node.nodeType === 1 ? node : node.parentElement);
@@ -182,13 +187,17 @@ export function bookText({ book, container }) {
       const c = container.getBoundingClientRect();
       for (let i = Math.max(0, book.current() - 2); i < sections.length; i++) {
         for (const p of known(i)) {
-          if (p.el.getBoundingClientRect().bottom > c.top + 8) return { b: i, o: p.s };
+          if (book.paged() ? book.isShowing(p.el) : p.el.getBoundingClientRect().bottom > c.top + 8) return { b: i, o: p.s };
         }
       }
       return { b: 0, o: 0 };
     },
     reveal(i, p) {
       const el = (p && p.el) || sections[i];
+      if (book.paged()) {
+        book.scrollTo(el);
+        return;
+      }
       const r = el.getBoundingClientRect();
       const c = container.getBoundingClientRect();
       container.scrollTop = Math.max(0, container.scrollTop + r.top - c.top - container.clientHeight * 0.3);

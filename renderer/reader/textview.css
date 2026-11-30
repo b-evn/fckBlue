@@ -340,3 +340,58 @@ body.text-mode.night { --tv-paper: var(--paper); --tv-ink: var(--ink); }
 @media (max-width: 640px) {
   :root[data-platform="web"] .views button { height: 28px; padding: 0 7px; font-size: 12px; }
 }
+
+/* --- a book in pages ------------------------------------------------------------------------ */
+/* The book lies open on the desk: one page, or two side by side with a soft
+   fold between them. The text is the book's own column, set in columns a page
+   wide, sliding under a window the size of the pages showing. */
+#container.paged { overflow: hidden; }
+.pages-view {
+  --book-paper: #F6F0E6;
+  --book-ink: #221C17;
+  position: absolute; inset: 0;
+}
+body.night .pages-view { --book-paper: var(--paper); --book-ink: var(--ink); }
+.leaf {
+  position: absolute;
+  border-radius: 3px;
+  background: var(--book-paper);
+  box-shadow: 0 0 0 1px #1F1A17, 0 24px 48px -26px rgba(0, 0, 0, 0.95);
+}
+.leaf[hidden] { display: none; }
+.two-up .leaf-0 { border-radius: 3px 0 0 3px; box-shadow: 0 0 0 1px #1F1A17, 0 24px 48px -26px rgba(0, 0, 0, 0.95), inset -30px 0 34px -30px rgba(0, 0, 0, 0.55); }
+.two-up .leaf-1 { border-radius: 0 3px 3px 0; box-shadow: 0 0 0 1px #1F1A17, 0 24px 48px -26px rgba(0, 0, 0, 0.95), inset 30px 0 34px -30px rgba(0, 0, 0, 0.55); }
+body:not(.night) .two-up .leaf-0 { box-shadow: 0 0 0 1px #1F1A17, 0 24px 48px -26px rgba(0, 0, 0, 0.95), inset -30px 0 34px -30px rgba(80, 60, 40, 0.28); }
+body:not(.night) .two-up .leaf-1 { box-shadow: 0 0 0 1px #1F1A17, 0 24px 48px -26px rgba(0, 0, 0, 0.95), inset 30px 0 34px -30px rgba(80, 60, 40, 0.28); }
+.folio, .foot {
+  position: absolute; bottom: 22px;
+  font: 500 11px/1 var(--font-ui); letter-spacing: 0.04em;
+  font-variant-numeric: oldstyle-nums tabular-nums;
+  color: color-mix(in srgb, var(--book-ink) 46%, var(--book-paper));
+  white-space: nowrap;
+}
+.leaf-0 .folio { left: 30px; }
+.leaf-1 .folio, .pages-view:not(.two-up) .leaf-0 .folio { left: auto; right: 30px; }
+.foot { left: 0; right: 0; text-align: center; pointer-events: none; }
+.page-window { position: absolute; overflow: hidden; }
+.page-strip { position: relative; height: 100%; transition: transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1); will-change: transform; }
+.page-strip.still { transition: none; }
+.page-marks { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.page-marks .mark-layer { position: absolute; inset: 0; }
+.paged .book {
+  width: auto; margin: 0; padding: 0;
+  background: none; box-shadow: none; border-radius: 0;
+  column-fill: auto;
+}
+.paged .book .chapter > .mark-layer, .paged .book .chapter > .page-listen { display: none; }
+.paged .book .chapter + .chapter { break-before: column; margin-top: 0; padding-top: 0; border-top: 0; }
+.paged .book .opens:not(:first-child) { break-before: column; }
+.paged .book .opens { margin-top: 0.6em; }
+.paged .book h1, .paged .book h2, .paged .book h3, .paged .book h4 { break-after: avoid; }
+.paged .book p { orphans: 2; widows: 2; }
+.paged .book img { max-height: calc(var(--page-h) - 1em); width: auto; break-inside: avoid; }
+.paged .book figure, .paged .book tr { break-inside: avoid; }
+@media (max-width: 640px) {
+  .leaf { border-radius: 0; box-shadow: none; }
+  .leaf-0 .folio, .pages-view:not(.two-up) .leaf-0 .folio { right: 22px; }
+}

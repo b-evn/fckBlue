@@ -14,7 +14,7 @@
     "dist": "electron-builder --win",
     "predist:mac": "node tools/clean-dist.js && npm run icons",
     "dist:mac": "electron-builder --mac",
-    "test": "node tools/test-schedule.js && node tools/test-brightkeys.js && node tools/test-night.js && node tools/test-appearance.js && node --no-warnings tools/test-classifier.mjs && node --no-warnings tools/test-titles.mjs && node --no-warnings tools/test-reflow.mjs && node --no-warnings tools/test-article.mjs && node --no-warnings tools/test-plain.mjs && node --no-warnings tools/test-dictionary.mjs && node --no-warnings tools/test-speech.mjs && node --no-warnings tools/test-web.mjs && electron tools/test-reader.js && electron tools/test-articles.js && electron tools/test-text.js && electron tools/test-ask.js && electron tools/test-commonplace.js && electron tools/test-web-server.js",
+    "test": "node tools/test-schedule.js && node tools/test-brightkeys.js && node tools/test-night.js && node tools/test-appearance.js && node --no-warnings tools/test-classifier.mjs && node --no-warnings tools/test-titles.mjs && node --no-warnings tools/test-reflow.mjs && node --no-warnings tools/test-article.mjs && node --no-warnings tools/test-plain.mjs && node --no-warnings tools/test-dictionary.mjs && node --no-warnings tools/test-speech.mjs && node --no-warnings tools/test-web.mjs && electron tools/test-reader.js && electron tools/test-articles.js && electron tools/test-text.js && electron tools/test-ask.js && electron tools/test-commonplace.js && electron tools/test-pages.js && electron tools/test-web-server.js",
     "test:listen": "electron tools/test-listen.js",
     "web": "electron tools/serve-web.js"
   },

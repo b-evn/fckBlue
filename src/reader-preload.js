@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('reader', {
   onNotice: (handler) => ipcRenderer.on('reader:notice', (_e, text) => handler(text)),
   onInk: (handler) => ipcRenderer.on('reader:ink', (_e, ink) => handler(ink)),
   setInk: (ink) => ipcRenderer.send('reader:ink', ink),
+  setFlow: (kind, flow) => ipcRenderer.send('reader:flow', { kind, flow }),
   identify: (info) => ipcRenderer.invoke('reader:identify', info),
   savePlace: (place) => ipcRenderer.send('reader:place', place),
   setImage: (id, kind) => ipcRenderer.send('reader:image', { id, kind }),

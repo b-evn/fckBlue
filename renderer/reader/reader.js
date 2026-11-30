@@ -81,7 +81,7 @@ window.__fckLook = (next) => {
   darkener.refresh();
 };
 // For tools/ that check the page and text views agree on where words are.
-window.__fckViews = { pdf: () => pdfApi, text: () => textView && textView.text, setView: (v) => setView(v) };
+window.__fckViews = { pdf: () => pdfApi, text: () => textView && textView.text, setView: (v) => setView(v), book: () => book };
 el.zoomIn.title = `Larger (${MOD}+)`;
 el.zoomOut.title = `Smaller (${MOD}−)`;
 el.findToggle.title = `Find (${MOD}F)`;
@@ -265,6 +265,11 @@ eventBus.on('pagesinit', async () => {
 // Page shows the PDF as it is drawn; Text sets it as running text in the
 // reader's own type. Both keep the same place, marks and voice.
 async function setView(view, at = null) {
+  // A book's two ways: turned as pages, or one column scrolled.
+  if (book) {
+    setFlow(view === 'pages', true);
+    return;
+  }
   if (!doc || (view === 'text') === textMode) return;
   if (view === 'text') {
     if (!textView) textView = createTextView({ pdfjsLib, doc, container: el.container, darkener, isNight, base: pdfApi, title: runningHead, speakersTitle: el.title.textContent });
@@ -311,8 +316,24 @@ async function setView(view, at = null) {
 }
 function showViews() {
   if (!el.views) return;
-  el.views.hidden = !doc;
-  for (const b of el.views.querySelectorAll('button')) b.setAttribute('aria-checked', String((b.dataset.view === 'text') === textMode));
+  el.views.hidden = !doc && !book;
+  for (const b of el.views.querySelectorAll('button')) {
+    b.setAttribute('aria-checked', String(book ? (b.dataset.view === 'pages') === book.paged() : (b.dataset.view === 'text') === textMode));
+  }
+}
+
+// Pages or one column, for a book; remembered for books, and apart for what is
+// read through (articles, documents), which start as one column.
+let flows = { book: 'pages', running: 'scroll' };
+const flowKind = () => (book && book.timed ? 'running' : 'book');
+function setFlow(paged, chosen = false) {
+  if (!book) return;
+  book.setPaged(paged);
+  showViews();
+  if (chosen) {
+    flows = { ...flows, [flowKind()]: paged ? 'pages' : 'scroll' };
+    if (api.setFlow) api.setFlow(flowKind(), paged ? 'pages' : 'scroll');
+  }
 }
 if (el.views) {
   for (const b of el.views.querySelectorAll('button')) {
@@ -363,6 +384,7 @@ function timeLeft() {
 
 // How far through, 0 to 1: the thin line under the bar, and Pip's bubble.
 function through() {
+  if (book && book.paged()) return book.through();
   const { scrollTop, scrollHeight, clientHeight } = el.container;
   return scrollHeight > clientHeight ? Math.min(1, scrollTop / (scrollHeight - clientHeight)) : 1;
 }
@@ -370,15 +392,21 @@ el.container.addEventListener('scroll', () => {
   el.progress.style.width = `${(through() * 100).toFixed(2)}%`;
   if (live) showWhere();
   if (textMode) afterTextScroll();
-  // A book has no viewer to say where you are: the scroll does.
-  if (book) {
-    if (document.activeElement !== el.page) el.page.value = String(book.current());
-    showPageLine();
-    markContents();
-    clearTimeout(placeTimer);
-    placeTimer = setTimeout(() => api.savePlace({ place: book.place(), page: book.timed ? null : book.current(), part: through(), unit: 'ch.', section: sectionNow() }), 600);
-  }
+  if (book) afterBookMove(false);
 }, { passive: true });
+
+// A book has no viewer to say where you are: its scroll, or its page turning, does.
+function afterBookMove(turned = true) {
+  if (turned) {
+    el.progress.style.width = `${(through() * 100).toFixed(2)}%`;
+    if (live) showWhere();
+  }
+  if (document.activeElement !== el.page) el.page.value = String(book.current());
+  showPageLine();
+  markContents();
+  clearTimeout(placeTimer);
+  placeTimer = setTimeout(() => api.savePlace({ place: book.place(), page: book.timed ? null : book.current(), part: through(), unit: 'ch.', section: sectionNow() }), 600);
+}
 
 // Where you are, remembered per file, a moment after you stop scrolling.
 let placeTimer = null;
@@ -419,12 +447,25 @@ async function openEpub(incoming) {
       ]),
       // A passage in the commonplace book: back to its own document.
       onMark: (target) => (api.openMark ? api.openMark(target) : null),
+      // In pages: a page turned, or the pages laid out again.
+      onTurn: () => { if (book) afterBookMove(); },
+      onLayout: () => marks.drawAll(),
     });
   } catch (err) {
     el.opening.classList.add('done');
     showNotice(`This book cannot be read: ${err.message}`, 0);
     return;
   }
+  // The bar's switch says Pages and Scroll for a book.
+  if (el.views) {
+    const [first, second] = el.views.querySelectorAll('button');
+    Object.assign(first, { textContent: 'Pages', title: 'Turned page by page, like a book' });
+    Object.assign(second, { textContent: 'Scroll', title: 'One long column' });
+    first.dataset.view = 'pages';
+    second.dataset.view = 'scroll';
+  }
+  flows = { ...flows, ...(incoming.flows || {}) };
+  setFlow(flows[flowKind()] === 'pages');
   if (book.title) {
     el.title.textContent = book.title;
     el.file.textContent = book.author || incoming.name;
@@ -767,6 +808,7 @@ function greet() {
     if (textMode) textView.goTo(1);
     else if (!book) viewer.currentPageNumber = 1;
     el.container.scrollTop = 0;
+    if (book) book.goTo(1);
     el.say.hidden = true;
   });
   const there = book && book.timed ? `${Math.round(through() * 100)}% through` : `${book ? 'chapter' : 'page'} ${at}`;
@@ -848,7 +890,7 @@ document.fonts.ready.then(fitBar);
 
 // What the bar had no room for is in More: the view, the inks, Find.
 el.more.addEventListener('click', () => (WEB ? openMore() : api.menu({
-  view: dropped('views') && el.views && !el.views.hidden ? (textMode ? 'text' : 'page') : null,
+  view: dropped('views') && el.views && !el.views.hidden ? (book ? (book.paged() ? 'pages' : 'scroll') : textMode ? 'text' : 'page') : null,
   ink: dropped('inks') ? ink : null,
   find: dropped('find'),
 })));
@@ -1042,6 +1084,7 @@ function openMore() {
     h('div', { class: 'sheet-list' },
       contents.length ? row('i-contents', 'Contents', current >= 0 ? tidyTitle(contents[current].title).title : '', () => toggleContents(true)) : null,
       doc ? row('i-text', textMode ? 'Read as pages' : 'Read as text', textMode ? 'The PDF as it is drawn' : 'In the reader’s own type', () => setView(textMode ? 'page' : 'text')) : null,
+      book ? row('i-text', book.paged() ? 'Scroll instead' : 'Turn pages', book.paged() ? 'One long column' : 'Page by page, like a book', () => setFlow(!book.paged(), true)) : null,
       row('i-find', 'Find in document', '', openFind),
       h('div', { class: 'sheet-row sheet-zoom' }, icon('i-text'), h('span', { text: book || textMode ? 'Type size' : 'Page size' }),
         h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Smaller', onclick: step(1 / 1.2) }, icon('i-zoom-out')),

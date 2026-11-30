@@ -42,7 +42,9 @@ export function createMarks({ api, container, getText, menu, notice, actions }) 
   // the marked words lie: pdf.js's text is transparent, so a highlight's
   // underline or wave drawn on the text itself would not show.
   function layerOf(root) {
-    if (text.layerFor) return text.layerFor(root);
+    // A view with layers of its own (the text view, a book in pages) says where.
+    const own = text.layerFor ? text.layerFor(root) : null;
+    if (own || text.kind === 'reflow') return own;
     const host = text.kind === 'pdf' ? root.closest('.page') : root;
     if (!host) return null;
     let layer = host.querySelector(':scope > .mark-layer');

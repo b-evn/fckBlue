@@ -82,6 +82,13 @@ export function createListening({ api, speech, container, el, notice, isNight, e
     const root = text.root(s.b);
     const range = root && rangeFor(root, s.s, s.e);
     const c = container.getBoundingClientRect();
+    // A book in pages turns to the sentence when it reaches the next page.
+    if (range && text.paged && text.paged()) {
+      programmatic++;
+      text.bringIntoView(range);
+      setTimeout(() => { programmatic--; }, 900);
+      return;
+    }
     if (range) {
       const r = range.getBoundingClientRect();
       if (r.height && r.top >= c.top + 40 && r.bottom <= c.bottom - 96) return;

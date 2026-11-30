@@ -79,6 +79,12 @@ A `.md` or `.txt` file opens in the reader's own type, like a book.
 - A Project Gutenberg file opens at the start of the book, with its title and author, and a `.txt` link opens like a local file.
 - An edited file keeps your place and marks.
 
+### Books
+
+- **Pages / Scroll** in the bar: a book lies open as two pages on a wide window, or one page on a narrow one or a phone. The arrow keys, Space, the wheel, a click beside the page or a swipe turn it. The foot of the page has its number and the minutes left in the chapter.
+- Chapters open with room above them, a large number and a drop cap. Plain-text books get curly quotes, real dashes and italics.
+- Articles and documents start as one scrolling column. Books and documents each keep the way you last chose.
+
 ### Ask the page
 
 Double-click a word, or hold it on a phone, and the answer sits on top of the menu.
