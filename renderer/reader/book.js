@@ -344,7 +344,8 @@ export async function openBook({ token, files = null, container, overrideFor }) 
 
   // A place: the chapter and how far into it, so it survives a change of type size.
   function place() {
-    const index = current() - 1;
+    // The file you are in, which is not the chapter where one file holds several.
+    const index = lastAbove(sections);
     const section = sections[index];
     const into = (container.scrollTop - top(section)) / Math.max(1, section.offsetHeight);
     return `ch=${index + 1}&f=${Math.max(0, into).toFixed(4)}`;
