@@ -279,9 +279,22 @@ body:not(.night) .contents-list button[aria-current="true"]::before { background
 /* the desk and its pages -------------------------------------------------------------- */
 
 #container { position: absolute; inset: var(--bar) 0 0 0; overflow: auto; outline: none; }
-/* No visible scrollbars in the reader; scrolling still works. */
-#container, .contents-list { scrollbar-width: none; }
-#container::-webkit-scrollbar, .contents-list::-webkit-scrollbar { display: none; }
+/* A quiet scrollbar: a 4px thumb close to the desk colour, inside a 10px strip
+   that still takes a grab. It firms up under the pointer. Only the -webkit-
+   rules are set; scrollbar-width or scrollbar-color would override them. */
+#container::-webkit-scrollbar, .contents-list::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+#container::-webkit-scrollbar-corner, .contents-list::-webkit-scrollbar-corner { background: transparent; }
+#container::-webkit-scrollbar-thumb, .contents-list::-webkit-scrollbar-thumb {
+  background: var(--line-strong) padding-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  min-height: 40px;
+}
+#container::-webkit-scrollbar-thumb:hover, .contents-list::-webkit-scrollbar-thumb:hover,
+#container::-webkit-scrollbar-thumb:active, .contents-list::-webkit-scrollbar-thumb:active {
+  background-color: var(--faint);
+  border-width: 2px;
+}
 
 .pdfViewer { padding: 28px 0 56px; }
 /* Sheets on a desk: a hairline edge and a soft shadow, so a dark page still reads as a page. */
