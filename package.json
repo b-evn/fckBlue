@@ -68,6 +68,7 @@
       { "ext": "epub", "name": "EPUB Book", "role": "Viewer", "rank": "Alternate" }
     ],
     "nsis": {
+      "guid": "470b5fec-8c34-51fa-8105-07b13318e55e",
       "include": "build/installer.nsh",
       "oneClick": false,
       "perMachine": false,

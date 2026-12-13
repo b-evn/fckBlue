@@ -777,7 +777,21 @@ ${args.map((a) => `    <string>${xml(a)}</string>`).join('\n')}
 `;
 }
 
+// Earlier builds wrote the agent under another app id. Left there, it would
+// start a second copy at login.
+function removeOldLaunchAgents() {
+  const dir = path.dirname(LAUNCH_AGENT);
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      if (/^dev\.[a-z0-9-]+\.fckblue\.plist$/i.test(name)) fs.rmSync(path.join(dir, name), { force: true });
+    }
+  } catch {
+    /* no LaunchAgents folder */
+  }
+}
+
 function applyLaunchAgent(runAtLogin, args) {
+  removeOldLaunchAgents();
   try {
     if (!runAtLogin) {
       fs.rmSync(LAUNCH_AGENT, { force: true });
